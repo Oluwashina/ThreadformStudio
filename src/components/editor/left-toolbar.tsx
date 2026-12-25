@@ -17,29 +17,59 @@ import { useEditorStore } from "@/stores/editor-store";
 import type { DrawingTool } from "@/types/studio";
 
 const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
-  { id: "select", label: "Select (V)", icon: MousePointer2 },
-  { id: "pan", label: "Pan (H)", icon: Hand },
-  { id: "pencil", label: "Pencil (P)", icon: Pencil },
-  { id: "brush", label: "Brush (B)", icon: Paintbrush },
-  { id: "pen", label: "Pen (N)", icon: PenLine },
-  { id: "eraser", label: "Eraser (E)", icon: Eraser },
-  { id: "line", label: "Line (L)", icon: Minus },
-  { id: "rect", label: "Rectangle (R)", icon: Square },
-  { id: "ellipse", label: "Ellipse (O)", icon: Circle },
-  { id: "eyedropper", label: "Eyedropper (I)", icon: Pipette },
+  { id: "select", label: "Select", icon: MousePointer2 },
+  { id: "pan", label: "Pan", icon: Hand },
+  { id: "pencil", label: "Pencil", icon: Pencil },
+  { id: "brush", label: "Brush", icon: Paintbrush },
+  { id: "pen", label: "Pen", icon: PenLine },
+  { id: "eraser", label: "Eraser", icon: Eraser },
+  { id: "line", label: "Line", icon: Minus },
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Ellipse", icon: Circle },
+  { id: "eyedropper", label: "Eyedropper", icon: Pipette },
 ];
 
-export function LeftToolbar() {
+export function LeftToolbar({ orientation = "vertical" }: { orientation?: "vertical" | "horizontal" }) {
   const tool = useEditorStore((state) => state.tool);
   const setTool = useEditorStore((state) => state.setTool);
+  const color = useEditorStore((state) => state.color);
+  const setColor = useEditorStore((state) => state.setColor);
+  const strokeWidth = useEditorStore((state) => state.strokeWidth);
+  const setStrokeWidth = useEditorStore((state) => state.setStrokeWidth);
   const leftOpen = useEditorStore((state) => state.leftOpen);
 
-  if (!leftOpen) {
+  if (!leftOpen && orientation === "vertical") {
     return null;
   }
 
   return (
-    <aside className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-[#e4d9cc] bg-[#f7f1e8] py-3">
+    <aside
+      className={
+        orientation === "horizontal"
+          ? "flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#e0d4c6] bg-[#f6f0e7] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          : "flex w-[60px] shrink-0 flex-col items-center gap-1 border-r border-[#e0d4c6] bg-[#f6f0e7] py-3"
+      }
+    >
+      {orientation === "horizontal" ? (
+        <label className="flex shrink-0 items-center gap-2 border border-[#e0d4c6] bg-[#fbf7f1] px-2 py-1">
+          <input
+            type="color"
+            value={color}
+            onChange={(event) => setColor(event.target.value)}
+            className="size-8 cursor-pointer border-0 bg-transparent p-0"
+            aria-label="Stroke color"
+          />
+          <input
+            type="range"
+            min={1}
+            max={48}
+            value={strokeWidth}
+            onChange={(event) => setStrokeWidth(Number(event.target.value))}
+            className="w-20 accent-[#1c1917]"
+            aria-label="Stroke width"
+          />
+        </label>
+      ) : null}
       {TOOLS.map((item) => {
         const Icon = item.icon;
         const active = tool === item.id;
@@ -48,6 +78,7 @@ export function LeftToolbar() {
             key={item.id}
             variant={active ? "default" : "ghost"}
             size="icon"
+            className="size-10 shrink-0"
             aria-label={item.label}
             title={item.label}
             onClick={() => setTool(item.id)}

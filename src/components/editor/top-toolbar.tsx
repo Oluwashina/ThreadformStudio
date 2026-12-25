@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Download,
+  Layers3,
   PanelLeft,
-  PanelRight,
   Redo2,
   Undo2,
   ZoomIn,
@@ -25,11 +25,11 @@ import { useEditorStore } from "@/stores/editor-store";
 const SAVE_LABEL: Record<string, string> = {
   saved: "Saved",
   saving: "Saving",
-  unsaved: "Unsaved changes",
+  unsaved: "Unsaved",
   error: "Save failed",
 };
 
-export function TopToolbar() {
+export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const project = useEditorStore((state) => state.project);
   const variations = useEditorStore((state) => state.variations);
@@ -46,78 +46,82 @@ export function TopToolbar() {
   const setVariations = useEditorStore((state) => state.setVariations);
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#e4d9cc] bg-[#f7f1e8] px-3">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e0d4c6] bg-[#f6f0e7]/95 px-3 backdrop-blur-sm md:px-4">
       <div className="flex min-w-0 items-center gap-3">
-        <Link href="/" className="font-heading text-lg tracking-tight text-[#1c1917]">
+        <Link href="/" className="font-heading text-xl tracking-tight text-[#1c1917]">
           Threadform
         </Link>
-        <span className="max-w-[220px] truncate text-sm text-[#5c564e]">{project?.name ?? "Untitled"}</span>
-        <span className="text-[11px] tracking-[0.14em] text-[#8a8178] uppercase">
-          {SAVE_LABEL[saveStatus]}
-        </span>
+        <span className="hidden h-4 w-px bg-[#e0d4c6] sm:block" />
+        <div className="hidden min-w-0 sm:block">
+          <p className="truncate text-sm text-[#1c1917]">{project?.name ?? "Untitled"}</p>
+          <p className="text-[10px] tracking-[0.16em] text-[#8a8178] uppercase">{SAVE_LABEL[saveStatus]}</p>
+        </div>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
         <Button variant="ghost" size="icon-sm" onClick={undo} disabled={!canUndo()} aria-label="Undo">
           <Undo2 />
         </Button>
         <Button variant="ghost" size="icon-sm" onClick={redo} disabled={!canRedo()} aria-label="Redo">
           <Redo2 />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => setZoom(Math.max(0.1, zoom - 0.1))} aria-label="Zoom out">
+        <Button variant="ghost" size="icon-sm" onClick={() => setZoom(Math.max(0.08, zoom - 0.1))} aria-label="Zoom out">
           <ZoomOut />
         </Button>
-        <span className="w-12 text-center text-xs text-[#5c564e]">{Math.round(zoom * 100)}%</span>
+        <span className="hidden w-11 text-center text-xs text-[#5c564e] sm:inline">{Math.round(zoom * 100)}%</span>
         <Button variant="ghost" size="icon-sm" onClick={() => setZoom(Math.min(4, zoom + 0.1))} aria-label="Zoom in">
           <ZoomIn />
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-            {variations.find((variation) => variation.id === project?.activeVariationId)?.name ?? "Variation"}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            {variations.map((variation) => (
+        {!compact ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+              {variations.find((variation) => variation.id === project?.activeVariationId)?.name ?? "Variation"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {variations.map((variation) => (
+                <DropdownMenuItem
+                  key={variation.id}
+                  onClick={async () => {
+                    if (!project) {
+                      return;
+                    }
+                    const snapshot = await getPersistence().loadStudio(project.id, variation.id);
+                    if (!snapshot) {
+                      return;
+                    }
+                    const nextProject = { ...snapshot.project, activeVariationId: variation.id };
+                    await getPersistence().updateProject(nextProject);
+                    hydrate({ ...snapshot, project: nextProject });
+                  }}
+                >
+                  {variation.name}
+                </DropdownMenuItem>
+              ))}
               <DropdownMenuItem
-                key={variation.id}
                 onClick={async () => {
                   if (!project) {
                     return;
                   }
-                  const snapshot = await getPersistence().loadStudio(project.id, variation.id);
-                  if (!snapshot) {
-                    return;
-                  }
-                  const nextProject = { ...snapshot.project, activeVariationId: variation.id };
-                  await getPersistence().updateProject(nextProject);
-                  hydrate({ ...snapshot, project: nextProject });
+                  const name = `Variation ${variations.length + 1}`;
+                  const created = await getPersistence().createVariation(
+                    project.id,
+                    name,
+                    project.activeVariationId,
+                  );
+                  setVariations([...variations, created]);
                 }}
               >
-                {variation.name}
+                Duplicate as variation
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem
-              onClick={async () => {
-                if (!project) {
-                  return;
-                }
-                const name = `Variation ${variations.length + 1}`;
-                const created = await getPersistence().createVariation(
-                  project.id,
-                  name,
-                  project.activeVariationId,
-                );
-                setVariations([...variations, created]);
-              }}
-            >
-              Duplicate as variation
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         <Button
           variant="ghost"
           size="sm"
+          className={compact ? "px-2 text-xs" : undefined}
           onClick={() => project && router.push(`/studio/${project.id}/moodboard`)}
         >
-          Moodboard
+          {compact ? "Board" : "Moodboard"}
         </Button>
         <Button
           variant="outline"
@@ -130,13 +134,15 @@ export function TopToolbar() {
           }}
         >
           <Download />
-          Export
+          <span className="hidden sm:inline">Export</span>
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={toggleLeft} aria-label="Toggle tools">
-          <PanelLeft />
-        </Button>
+        {!compact ? (
+          <Button variant="ghost" size="icon-sm" onClick={toggleLeft} aria-label="Toggle tools">
+            <PanelLeft />
+          </Button>
+        ) : null}
         <Button variant="ghost" size="icon-sm" onClick={toggleRight} aria-label="Toggle panels">
-          <PanelRight />
+          <Layers3 />
         </Button>
       </div>
     </header>

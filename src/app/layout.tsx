@@ -30,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#f4efe6] font-sans text-[#1c1917]">
+      <body className="min-h-dvh bg-[#f3ece2] font-sans text-[#1c1917]">
         <TooltipProvider>{children}</TooltipProvider>
       </body>
     </html>

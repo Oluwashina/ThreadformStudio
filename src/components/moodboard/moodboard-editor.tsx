@@ -48,20 +48,20 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
 
   if (!project || !board) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f4efe6] text-sm tracking-[0.18em] uppercase">
+      <div className="flex min-h-dvh items-center justify-center bg-[#f3ece2] text-sm tracking-[0.18em] uppercase">
         Opening moodboard
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen flex-col bg-[#f4efe6] text-[#1c1917]">
-      <header className="flex h-12 items-center justify-between border-b border-[#e4d9cc] px-4">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="font-heading text-lg">
+    <div className="flex h-dvh flex-col bg-[#f3ece2] text-[#1c1917]">
+      <header className="flex min-h-14 items-center justify-between gap-3 border-b border-[#e0d4c6] px-4">
+        <div className="min-w-0">
+          <Link href="/" className="font-heading text-xl">
             Threadform
           </Link>
-          <span className="text-sm text-[#6f675e]">{project.name} moodboard</span>
+          <p className="truncate text-sm text-[#6f675e]">{project.name} moodboard</p>
         </div>
         <div className="flex items-center gap-2">
           <Link href={`/studio/${project.id}`} className="text-xs tracking-[0.14em] uppercase">
@@ -80,9 +80,9 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           </Button>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1">
-        <aside className="w-56 space-y-3 border-r border-[#e4d9cc] p-4">
-          <label className="block">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <aside className="flex shrink-0 flex-wrap gap-2 border-b border-[#e0d4c6] p-3 md:w-56 md:flex-col md:flex-nowrap md:space-y-3 md:border-r md:border-b-0 md:p-4">
+          <label className="block w-full md:min-w-0">
             <span className="text-[11px] tracking-[0.16em] text-[#8a8178] uppercase">Inspiration</span>
             <Input
               type="file"
@@ -124,7 +124,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           </label>
           <Button
             variant="outline"
-            className="w-full"
+            className="shrink-0 md:w-full"
             onClick={() =>
               void addElement({
                 id: createId(),
@@ -143,7 +143,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           </Button>
           <Button
             variant="outline"
-            className="w-full"
+            className="shrink-0 md:w-full"
             onClick={() =>
               void addElement({
                 id: createId(),
@@ -162,7 +162,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           </Button>
           <Button
             variant="outline"
-            className="w-full"
+            className="shrink-0 md:w-full"
             onClick={() =>
               void addElement({
                 id: createId(),
@@ -183,8 +183,8 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
         </aside>
         <div
           ref={boardRef}
-          className="relative min-w-0 flex-1 overflow-hidden"
-          style={{ background: board.background }}
+          className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+          style={{ background: board.background, touchAction: "none" }}
           onPointerMove={(event) => {
             const drag = dragRef.current;
             if (!drag || !boardRef.current) {
@@ -216,6 +216,12 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
             }
             dragRef.current = null;
           }}
+          onPointerCancel={() => {
+            if (dragRef.current && board) {
+              void persist(board);
+            }
+            dragRef.current = null;
+          }}
         >
           {board.elements.map((element) => {
             const asset = element.assetId ? assets[element.assetId] : undefined;
@@ -231,6 +237,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
                   zIndex: element.zIndex,
                 }}
                 onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
                   const rect = event.currentTarget.getBoundingClientRect();
                   dragRef.current = {
                     id: element.id,
@@ -279,10 +286,13 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
                 ) : null}
                 <button
                   type="button"
-                  className="absolute right-0 bottom-0 size-3 bg-[#1c1917]"
+                  aria-label="Resize"
+                  className="absolute right-0 bottom-0 size-6 bg-[#1c1917]"
                   onPointerDown={(event) => {
                     event.stopPropagation();
+                    event.currentTarget.setPointerCapture(event.pointerId);
                     dragRef.current = { id: element.id, offsetX: 0, offsetY: 0, mode: "resize" };
+                    setSelectedId(element.id);
                   }}
                 />
               </div>

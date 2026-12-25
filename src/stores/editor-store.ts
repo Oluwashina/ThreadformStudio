@@ -61,6 +61,8 @@ interface EditorState {
   setVariations: (variations: DesignVariation[]) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
+  setLeftOpen: (open: boolean) => void;
+  setRightOpen: (open: boolean) => void;
   setSpacePanning: (value: boolean) => void;
   commitDocument: (document: CanvasDocument) => void;
   addStroke: (stroke: StrokeObject) => void;
@@ -163,6 +165,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setVariations: (variations) => set({ variations }),
   toggleLeft: () => set({ leftOpen: !get().leftOpen }),
   toggleRight: () => set({ rightOpen: !get().rightOpen }),
+  setLeftOpen: (leftOpen) => set({ leftOpen }),
+  setRightOpen: (rightOpen) => set({ rightOpen }),
   setSpacePanning: (spacePanning) => set({ spacePanning }),
 
   commitDocument: (document) => {

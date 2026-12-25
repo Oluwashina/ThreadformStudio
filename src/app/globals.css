@@ -49,7 +49,7 @@
 }
 
 :root {
-  --background: #f4efe6;
+  --background: #f3ece2;
   --foreground: #1c1917;
   --card: #fbf7f1;
   --card-foreground: #1c1917;
@@ -95,5 +95,14 @@
   }
   .font-heading {
     font-family: var(--font-heading), "Times New Roman", serif;
+  }
+  html,
+  body {
+    min-height: 100dvh;
+    overscroll-behavior: none;
+  }
+  .konvajs-content,
+  .konvajs-content canvas {
+    touch-action: none;
   }
 }

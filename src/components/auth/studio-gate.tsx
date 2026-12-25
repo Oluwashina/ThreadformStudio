@@ -27,7 +27,7 @@ export function StudioGate() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f4efe6] text-sm tracking-[0.18em] text-[#6f675e] uppercase">
+      <div className="flex min-h-dvh items-center justify-center bg-[#f3ece2] text-sm tracking-[0.18em] text-[#6f675e] uppercase">
         Opening studio
       </div>
     );
@@ -38,8 +38,8 @@ export function StudioGate() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f4efe6] px-6">
-      <div className="w-full max-w-md border border-[#e4d9cc] bg-[#fbf7f1] p-8">
+    <div className="flex min-h-dvh items-center justify-center bg-[#f3ece2] px-5">
+      <div className="w-full max-w-md border border-[#e0d4c6] bg-[#faf6f0] p-6 sm:p-8">
         <p className="font-heading text-4xl">Threadform Studio</p>
         <p className="mt-2 text-sm text-[#6f675e]">
           {persistence.mode === "local"

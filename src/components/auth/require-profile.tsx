@@ -15,7 +15,7 @@ export function RequireProfile({ children }: { children: React.ReactNode }) {
 
   if (allowed === null) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f4efe6] text-sm tracking-[0.18em] uppercase">
+      <div className="flex min-h-dvh items-center justify-center bg-[#f3ece2] text-sm tracking-[0.18em] uppercase">
         Opening studio
       </div>
     );

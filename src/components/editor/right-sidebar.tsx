@@ -6,41 +6,69 @@ import { PalettePanel } from "@/components/editor/palette-panel";
 import { PropertiesPanel } from "@/components/editor/properties-panel";
 import { ReferencePanel } from "@/components/editor/reference-panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEditorStore } from "@/stores/editor-store";
 
-export function RightSidebar() {
+function SidebarPanels() {
+  return (
+    <Tabs defaultValue="layers" className="flex h-full flex-col gap-0">
+      <TabsList className="mx-3 mt-3 grid w-auto grid-cols-4">
+        <TabsTrigger value="layers">Layers</TabsTrigger>
+        <TabsTrigger value="color">Color</TabsTrigger>
+        <TabsTrigger value="refs">Refs</TabsTrigger>
+        <TabsTrigger value="figure">Figure</TabsTrigger>
+      </TabsList>
+      <ScrollArea className="min-h-0 flex-1 px-3 py-4">
+        <TabsContent value="layers" className="space-y-6">
+          <LayerPanel />
+          <PropertiesPanel />
+        </TabsContent>
+        <TabsContent value="color">
+          <PalettePanel />
+        </TabsContent>
+        <TabsContent value="refs">
+          <ReferencePanel />
+        </TabsContent>
+        <TabsContent value="figure">
+          <CroquisPanel />
+        </TabsContent>
+      </ScrollArea>
+    </Tabs>
+  );
+}
+
+export function RightSidebar({ mobile = false }: { mobile?: boolean }) {
   const rightOpen = useEditorStore((state) => state.rightOpen);
+  const setRightOpen = useEditorStore((state) => state.setRightOpen);
+
+  if (mobile) {
+    return (
+      <Sheet open={rightOpen} onOpenChange={setRightOpen}>
+        <SheetContent side="right" className="w-[min(100vw,340px)] bg-[#f6f0e7] p-0">
+          <SheetHeader className="border-b border-[#e0d4c6] px-4 py-3">
+            <SheetTitle className="font-heading text-2xl">Studio panels</SheetTitle>
+          </SheetHeader>
+          <div className="h-[calc(100%-57px)]">
+            <SidebarPanels />
+          </div>
+        </SheetContent>
+      </Sheet>
+    );
+  }
 
   if (!rightOpen) {
     return null;
   }
 
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col border-l border-[#e4d9cc] bg-[#f7f1e8]">
-      <Tabs defaultValue="layers" className="flex h-full flex-col gap-0">
-        <TabsList className="mx-3 mt-3 grid w-auto grid-cols-4">
-          <TabsTrigger value="layers">Layers</TabsTrigger>
-          <TabsTrigger value="color">Color</TabsTrigger>
-          <TabsTrigger value="refs">Refs</TabsTrigger>
-          <TabsTrigger value="figure">Figure</TabsTrigger>
-        </TabsList>
-        <ScrollArea className="flex-1 px-3 py-4">
-          <TabsContent value="layers" className="space-y-6">
-            <LayerPanel />
-            <PropertiesPanel />
-          </TabsContent>
-          <TabsContent value="color">
-            <PalettePanel />
-          </TabsContent>
-          <TabsContent value="refs">
-            <ReferencePanel />
-          </TabsContent>
-          <TabsContent value="figure">
-            <CroquisPanel />
-          </TabsContent>
-        </ScrollArea>
-      </Tabs>
+    <aside className="flex w-[312px] shrink-0 flex-col border-l border-[#e0d4c6] bg-[#f6f0e7]">
+      <SidebarPanels />
     </aside>
   );
 }
