@@ -45,6 +45,10 @@ Open [http://localhost:3000](http://localhost:3000).
 4. Add a layer or reference image
 5. Wait for autosave, then reopen the project
 
-## Future AI
+## Palette suggestions
 
-AI features should be added as optional services behind `src/lib/ai/fashion-assistant.ts`. They should not own canvas state or drawing input.
+The Color panel can suggest a fashion palette from a short mood, fabric, or collection prompt. Suggestions stay optional until you add them to the project palette.
+
+If `OPENAI_API_KEY` is set, the studio asks that model for colors. `OPENAI_BASE_URL` and `OPENAI_MODEL` can point the same route at another OpenAI-compatible API. If no key is set, the studio returns labeled local palette suggestions so the feature still works in this browser.
+
+AI features should stay behind `src/lib/ai` and should not own canvas state or drawing input.

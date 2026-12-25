@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import type { PaletteSuggestionResult } from "@/lib/ai/fashion-assistant";
+import { requestPaletteSuggestion } from "@/lib/ai/request-palette";
 import { isHexColor, normalizeHex } from "@/lib/color";
 import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
@@ -17,6 +20,11 @@ export function PalettePanel() {
   const project = useEditorStore((state) => state.project);
   const [hex, setHex] = useState(color);
   const [paletteName, setPaletteName] = useState("Studio palette");
+  const [prompt, setPrompt] = useState("");
+  const [suggestion, setSuggestion] = useState<PaletteSuggestionResult | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [variation, setVariation] = useState(0);
 
   const activePalette = palettes[0];
 
@@ -29,15 +37,21 @@ export function PalettePanel() {
     useEditorStore.getState().setSaveStatus("unsaved");
   };
 
-  const addColor = async () => {
-    const normalized = normalizeHex(hex) ?? color;
+  const addColors = async (incoming: string[]) => {
+    const normalized = incoming
+      .map((value) => normalizeHex(value))
+      .filter((value): value is string => Boolean(value));
+    if (normalized.length === 0) {
+      return;
+    }
+
     const timestamp = nowIso();
     if (!activePalette) {
       await persistPalettes([
         {
           id: createId(),
           name: paletteName,
-          colors: [normalized],
+          colors: [...new Set(normalized)],
           projectId: project?.id ?? null,
           createdAt: timestamp,
           updatedAt: timestamp,
@@ -46,17 +60,51 @@ export function PalettePanel() {
       return;
     }
 
-    if (activePalette.colors.includes(normalized)) {
+    const nextColors = [...activePalette.colors];
+    for (const value of normalized) {
+      if (!nextColors.includes(value)) {
+        nextColors.push(value);
+      }
+    }
+
+    if (nextColors.length === activePalette.colors.length) {
       return;
     }
 
     await persistPalettes(
       palettes.map((palette, index) =>
-        index === 0
-          ? { ...palette, colors: [...palette.colors, normalized], updatedAt: timestamp }
-          : palette,
+        index === 0 ? { ...palette, colors: nextColors, updatedAt: timestamp } : palette,
       ),
     );
+  };
+
+  const addColor = async () => {
+    await addColors([normalizeHex(hex) ?? color]);
+  };
+
+  const suggestPalette = async () => {
+    const nextPrompt = prompt.trim() || project?.name || "fashion illustration palette";
+    setSuggesting(true);
+    setSuggestionError(null);
+    try {
+      const nextVariation = suggestion ? variation + 1 : 0;
+      const result = await requestPaletteSuggestion({
+        prompt: nextPrompt,
+        projectName: project?.name,
+        category: project?.category,
+        existingColors: activePalette?.colors,
+        variation: nextVariation,
+      });
+      setVariation(nextVariation);
+      setSuggestion(result);
+      if (!prompt.trim()) {
+        setPrompt(nextPrompt);
+      }
+    } catch (error) {
+      setSuggestionError(error instanceof Error ? error.message : "Unable to suggest a palette.");
+    } finally {
+      setSuggesting(false);
+    }
   };
 
   return (
@@ -158,6 +206,60 @@ export function PalettePanel() {
           ))}
         </div>
       ) : null}
+
+      <div className="space-y-3 border-t border-[#e0d4c6] pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Suggest palette</h3>
+          <Sparkles className="size-3.5 text-[#8a8178]" />
+        </div>
+        <Textarea
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          placeholder="Dusty rose resort evening, dry linen"
+          aria-label="Palette mood"
+        />
+        <Button className="w-full" variant="outline" disabled={suggesting} onClick={() => void suggestPalette()}>
+          {suggesting ? "Suggesting" : suggestion ? "Suggest another" : "Suggest colors"}
+        </Button>
+        {suggestionError ? <p className="text-xs text-destructive">{suggestionError}</p> : null}
+        {suggestion ? (
+          <div className="space-y-3">
+            <div>
+              <p className="font-heading text-xl text-[#1c1917]">{suggestion.title}</p>
+              <p className="text-[11px] tracking-[0.14em] text-[#8a8178] uppercase">
+                {suggestion.source === "ai" ? "AI suggestion" : "Studio suggestion"}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {suggestion.colors.map((swatch) => (
+                <button
+                  key={`${swatch.hex}-${swatch.name}`}
+                  type="button"
+                  className="border border-[#e4d9cc] bg-[#fbf7f1] p-1.5 text-left"
+                  onClick={() => {
+                    setColor(swatch.hex);
+                    setHex(swatch.hex);
+                  }}
+                >
+                  <span className="block h-10 border border-[#d9cfc2]" style={{ background: swatch.hex }} />
+                  <span className="mt-1 block truncate text-[11px] text-[#1c1917]">{swatch.name}</span>
+                </button>
+              ))}
+            </div>
+            <Button
+              className="w-full"
+              size="sm"
+              onClick={() => void addColors(suggestion.colors.map((swatch) => swatch.hex))}
+            >
+              Add all to palette
+            </Button>
+          </div>
+        ) : (
+          <p className="text-xs text-[#8a8178]">
+            Describe a mood, fabric, or collection. Suggestions stay optional until you add them.
+          </p>
+        )}
+      </div>
     </section>
   );
 }
