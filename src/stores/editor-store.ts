@@ -35,6 +35,7 @@ interface EditorState {
   notice: string | null;
   zoom: number;
   pan: { x: number; y: number };
+  canvasFlipped: boolean;
   selectedObjectId: string | null;
   activeLayerId: string | null;
   history: CanvasDocument[];
@@ -60,6 +61,7 @@ interface EditorState {
   setNotice: (notice: string | null) => void;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
+  toggleCanvasFlip: () => void;
   setSelectedObjectId: (id: string | null) => void;
   setActiveLayerId: (id: string) => void;
   setSaveStatus: (status: SaveStatus) => void;
@@ -83,6 +85,7 @@ interface EditorState {
   toggleLayerLock: (layerId: string) => void;
   toggleLayerClip: (layerId: string) => void;
   toggleLayerBlend: (layerId: string) => void;
+  toggleLayerAlphaLock: (layerId: string) => void;
   replaceLayerObjects: (layerId: string, objects: CanvasObject[]) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
   reorderLayer: (layerId: string, direction: "up" | "down") => void;
@@ -104,6 +107,7 @@ function normalizeDocument(document: CanvasDocument): CanvasDocument {
   next.layers = next.layers.map((layer) => ({
     ...layer,
     clipped: Boolean(layer.clipped),
+    alphaLocked: Boolean(layer.alphaLocked),
     blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
   }));
   return next;
@@ -137,6 +141,7 @@ const initialState = {
   notice: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
+  canvasFlipped: false,
   selectedObjectId: null as string | null,
   activeLayerId: null as string | null,
   history: [] as CanvasDocument[],
@@ -169,6 +174,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       saveStatus: "saved",
       zoom: 1,
       pan: { x: 0, y: 0 },
+      canvasFlipped: false,
     });
   },
 
@@ -183,6 +189,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setNotice: (notice) => set({ notice }),
   setZoom: (zoom) => set({ zoom }),
   setPan: (pan) => set({ pan }),
+  toggleCanvasFlip: () => set({ canvasFlipped: !get().canvasFlipped }),
   setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
   setActiveLayerId: (activeLayerId) => set({ activeLayerId }),
   setSaveStatus: (saveStatus) => set({ saveStatus }),
@@ -213,7 +220,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer || layer.locked) {
       return;
     }
-    layer.objects.push(stroke);
+    layer.objects.push({ ...stroke, alphaLocked: Boolean(layer.alphaLocked) });
     get().commitDocument(next);
   },
 
@@ -227,7 +234,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer || layer.locked) {
       return;
     }
-    layer.objects.push(shape);
+    layer.objects.push({ ...shape, rotation: shape.rotation ?? 0, alphaLocked: Boolean(layer.alphaLocked) });
     get().commitDocument(next);
   },
 
@@ -379,6 +386,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     const next = cloneDocument(document);
     next.layers[index].clipped = !next.layers[index].clipped;
+    get().commitDocument(next);
+  },
+
+  toggleLayerAlphaLock: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.alphaLocked = !layer.alphaLocked;
     get().commitDocument(next);
   },
 

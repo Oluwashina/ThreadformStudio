@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Download,
+  FlipHorizontal2,
   Layers3,
   PanelLeft,
   Redo2,
@@ -40,6 +41,8 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const canUndo = useEditorStore((state) => state.canUndo);
   const canRedo = useEditorStore((state) => state.canRedo);
   const setZoom = useEditorStore((state) => state.setZoom);
+  const canvasFlipped = useEditorStore((state) => state.canvasFlipped);
+  const toggleCanvasFlip = useEditorStore((state) => state.toggleCanvasFlip);
   const toggleLeft = useEditorStore((state) => state.toggleLeft);
   const toggleRight = useEditorStore((state) => state.toggleRight);
   const hydrate = useEditorStore((state) => state.hydrate);
@@ -70,6 +73,15 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
         <span className="hidden w-11 text-center text-xs text-[#5c564e] sm:inline">{Math.round(zoom * 100)}%</span>
         <Button variant="ghost" size="icon-sm" onClick={() => setZoom(Math.min(4, zoom + 0.1))} aria-label="Zoom in">
           <ZoomIn />
+        </Button>
+        <Button
+          variant={canvasFlipped ? "default" : "ghost"}
+          size="icon-sm"
+          onClick={toggleCanvasFlip}
+          aria-label="Flip canvas"
+          aria-pressed={canvasFlipped}
+        >
+          <FlipHorizontal2 />
         </Button>
         {!compact ? (
           <DropdownMenu>

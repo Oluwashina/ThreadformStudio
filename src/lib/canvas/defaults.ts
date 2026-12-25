@@ -20,6 +20,7 @@ export function createLayer(kind: LayerKind, name?: string): Layer {
     visible: true,
     locked: false,
     clipped: false,
+    alphaLocked: false,
     blendMode: kind === "color" ? "multiply" : "normal",
     opacity: 1,
     objects: [],

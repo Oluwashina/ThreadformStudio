@@ -56,6 +56,10 @@ export function useEditorShortcuts(): void {
         store.deleteSelected();
       }
 
+      if (!meta && event.key.toLowerCase() === "f") {
+        store.toggleCanvasFlip();
+      }
+
       if (!meta && TOOL_KEYS[event.key.toLowerCase()]) {
         store.setTool(TOOL_KEYS[event.key.toLowerCase()]);
       }

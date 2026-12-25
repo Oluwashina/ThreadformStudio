@@ -14,11 +14,12 @@ import {
 import Konva from "konva";
 import { CanvasImage } from "@/components/editor/canvas-image";
 import { LayerClipMask } from "@/components/editor/layer-clip-mask";
+import { artboardView } from "@/lib/canvas/artboard-view";
 import { brushForTool } from "@/lib/canvas/brushes";
 import { colorDropFill } from "@/lib/canvas/color-drop";
-import { renderLayerMask } from "@/lib/canvas/layer-mask";
+import { maskBlobToLayer, renderLayerMask } from "@/lib/canvas/layer-mask";
 import { recognizeQuickShape, type QuickShape } from "@/lib/canvas/quick-shape";
-import { canvasToPngBlob, smudgeAlongStroke } from "@/lib/canvas/smudge";
+import { canvasToPngBlob, clipCanvasToMask, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { registerStage } from "@/lib/canvas/stage-registry";
 import { drawVariableStroke, konvaRawContext, smoothStroke } from "@/lib/canvas/stroke-path";
 import { rgbToHex } from "@/lib/color";
@@ -26,6 +27,9 @@ import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
 import type { ShapeObject, StrokeObject, StrokePoint, StrokeTool } from "@/types/studio";
+
+const TAP_MAX_MS = 320;
+const TAP_MAX_MOVE = 14;
 
 function pointerPressure(event: PointerEvent, speed = 0): number {
   if (event.pointerType === "mouse") {
@@ -39,17 +43,24 @@ function isStrokeTool(tool: string): tool is StrokeTool {
   return tool === "pencil" || tool === "brush" || tool === "pen" || tool === "wash" || tool === "eraser" || tool === "line";
 }
 
+function activeLayerAlphaLocked(): boolean {
+  const store = useEditorStore.getState();
+  return Boolean(store.document?.layers.find((item) => item.id === store.activeLayerId)?.alphaLocked);
+}
+
 function drawQuickShape(
   ctx: CanvasRenderingContext2D,
   shape: QuickShape,
   color: string,
   strokeWidth: number,
   opacity: number,
+  alphaLocked = false,
 ): void {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = strokeWidth;
   ctx.globalAlpha = opacity;
+  ctx.globalCompositeOperation = alphaLocked ? "source-atop" : "source-over";
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
@@ -77,12 +88,32 @@ function distanceBetween(a: { x: number; y: number }, b: { x: number; y: number 
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
+function strokeBounds(object: StrokeObject): { x: number; y: number; width: number; height: number } {
+  const pad = Math.max(8, object.strokeWidth);
+  let minX = object.points[0]?.x ?? 0;
+  let minY = object.points[0]?.y ?? 0;
+  let maxX = minX;
+  let maxY = minY;
+  for (const point of object.points) {
+    minX = Math.min(minX, point.x);
+    minY = Math.min(minY, point.y);
+    maxX = Math.max(maxX, point.x);
+    maxY = Math.max(maxY, point.y);
+  }
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: Math.max(8, maxX - minX + pad * 2),
+    height: Math.max(8, maxY - minY + pad * 2),
+  };
+}
+
 export function CanvasStage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const artboardRef = useRef<Konva.Group>(null);
   const transformerRef = useRef<Konva.Transformer>(null);
-  const selectedNodeRef = useRef<Konva.Image | null>(null);
+  const selectedNodeRef = useRef<Konva.Node | null>(null);
   const liveStrokeRef = useRef<Konva.Shape | null>(null);
   const liveShapeRef = useRef<Konva.Rect | Konva.Ellipse | Konva.Line | null>(null);
   const drawingRef = useRef(false);
@@ -104,6 +135,13 @@ export function CanvasStage() {
   const pinchRef = useRef<{ distance: number; zoom: number; panX: number; panY: number; midX: number; midY: number } | null>(
     null,
   );
+  const gestureRef = useRef<{
+    startedAt: number;
+    maxFingers: number;
+    startPoints: { x: number; y: number }[];
+    moved: boolean;
+    pinching: boolean;
+  } | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
 
   const documentState = useEditorStore((state) => state.document);
@@ -116,6 +154,7 @@ export function CanvasStage() {
   const pressureSmoothing = useEditorStore((state) => state.pressureSmoothing);
   const zoom = useEditorStore((state) => state.zoom);
   const pan = useEditorStore((state) => state.pan);
+  const canvasFlipped = useEditorStore((state) => state.canvasFlipped);
   const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
   const spacePanning = useEditorStore((state) => state.spacePanning);
   const addStroke = useEditorStore((state) => state.addStroke);
@@ -130,6 +169,7 @@ export function CanvasStage() {
   const setPan = useEditorStore((state) => state.setPan);
 
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const view = artboardView(pan, zoom, canvasFlipped, documentState?.width ?? 0);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -143,7 +183,7 @@ export function CanvasStage() {
         canvas.style.mixBlendMode = layer.blendMode === "multiply" ? "multiply" : "normal";
       }
     }
-  }, [documentState, pan, size, zoom]);
+  }, [canvasFlipped, documentState, pan, size, zoom]);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -289,7 +329,34 @@ export function CanvasStage() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
     smudgeAlongStroke(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
+    if (activeLayerAlphaLocked()) {
+      clipCanvasToMask(canvas, base);
+    }
     smudgeImageRef.current?.getLayer()?.batchDraw();
+  };
+
+  const cancelDrawing = () => {
+    drawingRef.current = false;
+    panningRef.current = false;
+    clearHoldTimer();
+    liveStrokeRef.current?.destroy();
+    liveStrokeRef.current = null;
+    liveShapeRef.current?.destroy();
+    liveShapeRef.current = null;
+    shapeStartRef.current = null;
+    rawPointsRef.current = [];
+    pointsRef.current = [];
+    lastSampleRef.current = null;
+    quickShapeRef.current = null;
+    smudgeImageRef.current?.destroy();
+    smudgeImageRef.current = null;
+    smudgeBaseRef.current = null;
+    smudgeCanvasRef.current = null;
+    smudgeReadyRef.current = null;
+    smudgeSessionRef.current = null;
+    const content = activeLayerContent();
+    content?.getChildren().forEach((child) => child.show());
+    content?.getLayer()?.batchDraw();
   };
 
   const finishStroke = () => {
@@ -315,6 +382,7 @@ export function CanvasStage() {
       const strokePoints = pointsRef.current.map((point) => ({ ...point }));
       const radius = Math.max(6, strokeWidth * 1.4);
       const strength = opacity;
+      const alphaLocked = activeLayerAlphaLocked();
       void (async () => {
         try {
           const ready = readyPromise ? await readyPromise : previewCanvas;
@@ -331,6 +399,9 @@ export function CanvasStage() {
           }
           commitContext.drawImage(source, 0, 0);
           smudgeAlongStroke(commit, strokePoints, radius, strength);
+          if (alphaLocked) {
+            clipCanvasToMask(commit, source);
+          }
           const blob = await canvasToPngBlob(commit);
           if (!blob) {
             return;
@@ -479,7 +550,6 @@ export function CanvasStage() {
     if (points.length < 2) {
       return;
     }
-    finishStroke();
     const [a, b] = points;
     pinchRef.current = {
       distance: Math.max(1, distanceBetween(a, b)),
@@ -489,11 +559,65 @@ export function CanvasStage() {
       midX: (a.x + b.x) / 2,
       midY: (a.y + b.y) / 2,
     };
+    if (gestureRef.current) {
+      gestureRef.current.pinching = true;
+      gestureRef.current.moved = true;
+    }
+  };
+
+  const beginMultiTouch = () => {
+    cancelDrawing();
+    const points = [...pointersRef.current.values()].map((point) => ({ ...point }));
+    const existing = gestureRef.current;
+    gestureRef.current = {
+      startedAt: existing?.startedAt ?? Date.now(),
+      maxFingers: Math.max(existing?.maxFingers ?? 0, points.length),
+      startPoints: existing?.startPoints ?? points,
+      moved: existing?.moved ?? false,
+      pinching: existing?.pinching ?? false,
+    };
+    pinchRef.current = null;
+  };
+
+  const completeTapGesture = () => {
+    const gesture = gestureRef.current;
+    if (!gesture || pointersRef.current.size >= 2) {
+      return;
+    }
+    gestureRef.current = null;
+    pinchRef.current = null;
+    if (gesture.moved || gesture.pinching || Date.now() - gesture.startedAt > TAP_MAX_MS) {
+      return;
+    }
+    const store = useEditorStore.getState();
+    if (gesture.maxFingers >= 3) {
+      store.redo();
+      return;
+    }
+    if (gesture.maxFingers === 2) {
+      store.undo();
+    }
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const container = containerRef.current;
     if (!container || !documentState) {
+      return;
+    }
+
+    if (event.pointerType === "mouse") {
+      pointersRef.current.clear();
+    }
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (event.pointerType !== "mouse" && pointersRef.current.size >= 2) {
+      event.preventDefault();
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch {
+        // Some browsers reject capture for unsupported pointer types.
+      }
+      beginMultiTouch();
       return;
     }
 
@@ -506,15 +630,6 @@ export function CanvasStage() {
       container.setPointerCapture(event.pointerId);
     } catch {
       // Some browsers reject capture for unsupported pointer types.
-    }
-    if (event.pointerType === "mouse") {
-      pointersRef.current.clear();
-    }
-    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-
-    if (event.pointerType !== "mouse" && pointersRef.current.size >= 2) {
-      beginPinch();
-      return;
     }
 
     activePointerRef.current = event.pointerId;
@@ -556,6 +671,25 @@ export function CanvasStage() {
           store.setNotice("Unlock a color layer before filling.");
           return;
         }
+        let blob = result.blob;
+        if (target.alphaLocked) {
+          const masked = await maskBlobToLayer(
+            result.blob,
+            target,
+            store.assets,
+            store.document.width,
+            store.document.height,
+            result.x,
+            result.y,
+            result.width,
+            result.height,
+          );
+          if (!masked) {
+            store.setNotice("ColorDrop could not lock the fill to existing pixels.");
+            return;
+          }
+          blob = masked;
+        }
         const asset = await getPersistence().saveAsset(
           {
             id: createId(),
@@ -567,7 +701,7 @@ export function CanvasStage() {
             src: "",
             createdAt: nowIso(),
           },
-          result.blob,
+          blob,
         );
         store.upsertAsset(asset);
         store.addImage(
@@ -678,8 +812,9 @@ export function CanvasStage() {
           if (!raw) {
             return;
           }
+          const alphaLocked = activeLayerAlphaLocked();
           if (quickShapeRef.current) {
-            drawQuickShape(raw, quickShapeRef.current, color, strokeWidth, opacity);
+            drawQuickShape(raw, quickShapeRef.current, color, strokeWidth, opacity, alphaLocked);
             return;
           }
           drawVariableStroke(
@@ -690,6 +825,7 @@ export function CanvasStage() {
             currentTool === "eraser" ? 1 : opacity,
             currentTool === "eraser" ? "destination-out" : "source-over",
             currentTool === "eraser" ? "marker" : brushForTool(currentTool),
+            alphaLocked,
           );
         },
       });
@@ -707,6 +843,7 @@ export function CanvasStage() {
       if (!content) {
         return;
       }
+      const composite = layer.alphaLocked ? "source-atop" : "source-over";
       if (currentTool === "rect") {
         const shape = new Konva.Rect({
           x: point.x,
@@ -716,6 +853,7 @@ export function CanvasStage() {
           stroke: color,
           strokeWidth,
           opacity,
+          globalCompositeOperation: composite,
           listening: false,
         });
         content.add(shape);
@@ -729,6 +867,7 @@ export function CanvasStage() {
           stroke: color,
           strokeWidth,
           opacity,
+          globalCompositeOperation: composite,
           listening: false,
         });
         content.add(shape);
@@ -739,6 +878,7 @@ export function CanvasStage() {
           stroke: color,
           strokeWidth,
           opacity,
+          globalCompositeOperation: composite,
           listening: false,
         });
         content.add(shape);
@@ -753,28 +893,52 @@ export function CanvasStage() {
       pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
 
-    if (pinchRef.current && pointersRef.current.size >= 2) {
+    if (event.pointerType !== "mouse" && pointersRef.current.size >= 2) {
       const points = [...pointersRef.current.values()];
-      const [a, b] = points;
-      const nextDistance = Math.max(1, distanceBetween(a, b));
-      const nextZoom = Math.min(4, Math.max(0.08, pinchRef.current.zoom * (nextDistance / pinchRef.current.distance)));
-      const midX = (a.x + b.x) / 2;
-      const midY = (a.y + b.y) / 2;
-      const container = containerRef.current;
-      if (!container) {
-        return;
+      const gesture = gestureRef.current;
+      if (gesture) {
+        const movedFar = points.some((point, index) => {
+          const start = gesture.startPoints[index] ?? gesture.startPoints[0];
+          return start ? distanceBetween(point, start) > TAP_MAX_MOVE : false;
+        });
+        if (movedFar) {
+          gesture.moved = true;
+        }
+        if (points.length >= 2) {
+          const distance = distanceBetween(points[0], points[1]);
+          const startDistance =
+            gesture.startPoints.length >= 2 ? distanceBetween(gesture.startPoints[0], gesture.startPoints[1]) : distance;
+          if (Math.abs(distance - startDistance) > TAP_MAX_MOVE) {
+            gesture.moved = true;
+          }
+        }
+        if (gesture.moved && !pinchRef.current) {
+          beginPinch();
+        }
       }
-      const rect = container.getBoundingClientRect();
-      const localMidX = midX - rect.left;
-      const localMidY = midY - rect.top;
-      const startMidX = pinchRef.current.midX - rect.left;
-      const startMidY = pinchRef.current.midY - rect.top;
-      const scale = nextZoom / pinchRef.current.zoom;
-      setZoom(nextZoom);
-      setPan({
-        x: localMidX - (startMidX - pinchRef.current.panX) * scale,
-        y: localMidY - (startMidY - pinchRef.current.panY) * scale,
-      });
+
+      if (pinchRef.current && pointersRef.current.size >= 2) {
+        const [a, b] = points;
+        const nextDistance = Math.max(1, distanceBetween(a, b));
+        const nextZoom = Math.min(4, Math.max(0.08, pinchRef.current.zoom * (nextDistance / pinchRef.current.distance)));
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        const container = containerRef.current;
+        if (!container) {
+          return;
+        }
+        const rect = container.getBoundingClientRect();
+        const localMidX = midX - rect.left;
+        const localMidY = midY - rect.top;
+        const startMidX = pinchRef.current.midX - rect.left;
+        const startMidY = pinchRef.current.midY - rect.top;
+        const scale = nextZoom / pinchRef.current.zoom;
+        setZoom(nextZoom);
+        setPan({
+          x: localMidX - (startMidX - pinchRef.current.panX) * scale,
+          y: localMidY - (startMidY - pinchRef.current.panY) * scale,
+        });
+      }
       return;
     }
 
@@ -865,6 +1029,7 @@ export function CanvasStage() {
     if (event.pointerType === "mouse") {
       pointersRef.current.clear();
     }
+    completeTapGesture();
     if (pointersRef.current.size < 2) {
       pinchRef.current = null;
     }
@@ -921,7 +1086,7 @@ export function CanvasStage() {
       <Stage ref={stageRef} width={size.width} height={size.height} listening={tool === "select"}>
         <Layer>
           <Rect x={0} y={0} width={size.width} height={size.height} fill="#e6ddd0" listening={false} />
-          <Group ref={artboardRef} x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom}>
+          <Group ref={artboardRef} x={view.x} y={view.y} scaleX={view.scaleX} scaleY={view.scaleY}>
             {documentState.background !== "transparent" ? (
               <Rect
                 name="artboard-bg"
@@ -953,10 +1118,10 @@ export function CanvasStage() {
             >
               <Group
                 name={`content-${layer.id}`}
-                x={pan.x}
-                y={pan.y}
-                scaleX={zoom}
-                scaleY={zoom}
+                x={view.x}
+                y={view.y}
+                scaleX={view.scaleX}
+                scaleY={view.scaleY}
                 clipX={0}
                 clipY={0}
                 clipWidth={documentState.width}
@@ -964,11 +1129,37 @@ export function CanvasStage() {
               >
                 {layer.objects.map((object) => {
                   if (object.type === "stroke") {
-                    return <StrokeNode key={object.id} object={object} />;
+                    return (
+                      <StrokeNode
+                        key={object.id}
+                        object={object}
+                        listening={tool === "select" && !layer.locked}
+                        onSelect={() => setSelectedObjectId(object.id)}
+                        onChange={(patch) => updateObject(object.id, patch)}
+                        nodeRef={(node) => {
+                          if (selectedObjectId === object.id) {
+                            selectedNodeRef.current = node;
+                          }
+                        }}
+                      />
+                    );
                   }
 
                   if (object.type === "shape") {
-                    return <ShapeNode key={object.id} object={object} />;
+                    return (
+                      <ShapeNode
+                        key={object.id}
+                        object={object}
+                        listening={tool === "select" && !layer.locked}
+                        onSelect={() => setSelectedObjectId(object.id)}
+                        onChange={(patch) => updateObject(object.id, patch)}
+                        nodeRef={(node) => {
+                          if (selectedObjectId === object.id) {
+                            selectedNodeRef.current = node;
+                          }
+                        }}
+                      />
+                    );
                   }
 
                   return (
@@ -1000,12 +1191,12 @@ export function CanvasStage() {
           ) : null,
         )}
         <Layer>
-          <Group x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom}>
+          <Group x={view.x} y={view.y} scaleX={view.scaleX} scaleY={view.scaleY}>
             <Transformer
               ref={transformerRef}
               rotateEnabled
               enabledAnchors={["top-left", "top-right", "bottom-left", "bottom-right"]}
-              boundBoxFunc={(oldBox, newBox) => (newBox.width < 24 || newBox.height < 24 ? oldBox : newBox)}
+              boundBoxFunc={(oldBox, newBox) => (newBox.width < 8 || newBox.height < 8 ? oldBox : newBox)}
             />
           </Group>
         </Layer>
@@ -1015,41 +1206,143 @@ export function CanvasStage() {
   );
 }
 
-function StrokeNode({ object }: { object: StrokeObject }) {
+function StrokeNode({
+  object,
+  listening,
+  onSelect,
+  onChange,
+  nodeRef,
+}: {
+  object: StrokeObject;
+  listening: boolean;
+  onSelect: () => void;
+  onChange: (patch: Partial<StrokeObject>) => void;
+  nodeRef?: (node: Konva.Group | null) => void;
+}) {
+  const bounds = strokeBounds(object);
+
+  const bakeTransform = (group: Konva.Group) => {
+    const transform = group.getTransform();
+    const scale = (Math.abs(group.scaleX()) + Math.abs(group.scaleY())) / 2;
+    onChange({
+      points: object.points.map((point) => {
+        const next = transform.point({ x: point.x, y: point.y });
+        return { ...point, x: next.x, y: next.y };
+      }),
+      strokeWidth: Math.max(1, object.strokeWidth * (Number.isFinite(scale) ? scale : 1)),
+    });
+    group.position({ x: 0, y: 0 });
+    group.scale({ x: 1, y: 1 });
+    group.rotation(0);
+  };
+
   return (
-    <Shape
-      listening={false}
-      sceneFunc={(context) => {
-        const raw = konvaRawContext(context as unknown as { _context?: CanvasRenderingContext2D });
-        if (!raw) {
-          return;
-        }
-        drawVariableStroke(
-          raw,
-          object.points,
-          object.strokeWidth,
-          object.tool === "eraser" ? "#000000" : object.color,
-          object.tool === "eraser" ? 1 : object.opacity,
-          object.tool === "eraser" ? "destination-out" : "source-over",
-          object.tool === "eraser" ? "marker" : brushForTool(object.tool),
-        );
-      }}
-    />
+    <Group
+      id={object.id}
+      draggable={listening}
+      listening={listening}
+      ref={nodeRef}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDragEnd={(event) => bakeTransform(event.currentTarget as Konva.Group)}
+      onTransformEnd={(event) => bakeTransform(event.currentTarget as Konva.Group)}
+    >
+      <Rect
+        x={bounds.x}
+        y={bounds.y}
+        width={bounds.width}
+        height={bounds.height}
+        fill="rgba(0,0,0,0.001)"
+        listening={listening}
+      />
+      <Shape
+        listening={false}
+        sceneFunc={(context) => {
+          const raw = konvaRawContext(context as unknown as { _context?: CanvasRenderingContext2D });
+          if (!raw) {
+            return;
+          }
+          drawVariableStroke(
+            raw,
+            object.points,
+            object.strokeWidth,
+            object.tool === "eraser" ? "#000000" : object.color,
+            object.tool === "eraser" ? 1 : object.opacity,
+            object.tool === "eraser" ? "destination-out" : "source-over",
+            object.tool === "eraser" ? "marker" : brushForTool(object.tool),
+            Boolean(object.alphaLocked),
+          );
+        }}
+        hitFunc={(context, shape) => {
+          context.beginPath();
+          if (object.points.length === 0) {
+            return;
+          }
+          context.moveTo(object.points[0].x, object.points[0].y);
+          for (let index = 1; index < object.points.length; index += 1) {
+            context.lineTo(object.points[index].x, object.points[index].y);
+          }
+          context.lineWidth = Math.max(12, object.strokeWidth + 8);
+          context.strokeShape(shape);
+        }}
+      />
+    </Group>
   );
 }
 
-function ShapeNode({ object }: { object: ShapeObject }) {
+function ShapeNode({
+  object,
+  listening,
+  onSelect,
+  onChange,
+  nodeRef,
+}: {
+  object: ShapeObject;
+  listening: boolean;
+  onSelect: () => void;
+  onChange: (patch: Partial<ShapeObject>) => void;
+  nodeRef?: (node: Konva.Node | null) => void;
+}) {
+  const composite = object.alphaLocked ? "source-atop" : "source-over";
+  const shared = {
+    id: object.id,
+    stroke: object.color,
+    strokeWidth: object.strokeWidth,
+    opacity: object.opacity,
+    rotation: object.rotation ?? 0,
+    globalCompositeOperation: composite as GlobalCompositeOperation,
+    draggable: listening,
+    listening,
+    onClick: onSelect,
+    onTap: onSelect,
+  };
+
   if (object.shape === "rect") {
     return (
       <Rect
+        {...shared}
         x={object.x}
         y={object.y}
         width={object.width}
         height={object.height}
-        stroke={object.color}
-        strokeWidth={object.strokeWidth}
-        opacity={object.opacity}
-        listening={false}
+        ref={nodeRef}
+        onDragEnd={(event) => {
+          onChange({ x: event.target.x(), y: event.target.y() });
+        }}
+        onTransformEnd={(event) => {
+          const node = event.target;
+          const scaleX = node.scaleX();
+          const scaleY = node.scaleY();
+          node.scaleX(1);
+          node.scaleY(1);
+          onChange({
+            x: node.x(),
+            y: node.y(),
+            rotation: node.rotation(),
+            width: Math.max(8, node.width() * scaleX),
+            height: Math.max(8, node.height() * scaleY),
+          });
+        }}
       />
     );
   }
@@ -1057,25 +1350,74 @@ function ShapeNode({ object }: { object: ShapeObject }) {
   if (object.shape === "ellipse") {
     return (
       <Ellipse
+        {...shared}
         x={object.x + object.width / 2}
         y={object.y + object.height / 2}
         radiusX={Math.abs(object.width) / 2}
         radiusY={Math.abs(object.height) / 2}
-        stroke={object.color}
-        strokeWidth={object.strokeWidth}
-        opacity={object.opacity}
-        listening={false}
+        ref={nodeRef}
+        onDragEnd={(event) => {
+          onChange({
+            x: event.target.x() - object.width / 2,
+            y: event.target.y() - object.height / 2,
+          });
+        }}
+        onTransformEnd={(event) => {
+          const node = event.target as Konva.Ellipse;
+          const scaleX = node.scaleX();
+          const scaleY = node.scaleY();
+          node.scaleX(1);
+          node.scaleY(1);
+          const width = Math.max(8, node.radiusX() * 2 * scaleX);
+          const height = Math.max(8, node.radiusY() * 2 * scaleY);
+          node.radiusX(width / 2);
+          node.radiusY(height / 2);
+          onChange({
+            x: node.x() - width / 2,
+            y: node.y() - height / 2,
+            rotation: node.rotation(),
+            width,
+            height,
+          });
+        }}
       />
     );
   }
 
   return (
     <Line
+      {...shared}
       points={[object.x, object.y, object.x + object.width, object.y + object.height]}
-      stroke={object.color}
-      strokeWidth={object.strokeWidth}
-      opacity={object.opacity}
-      listening={false}
+      hitStrokeWidth={Math.max(12, object.strokeWidth + 8)}
+      ref={nodeRef}
+      onDragEnd={(event) => {
+        const node = event.target as Konva.Line;
+        onChange({
+          x: object.x + node.x(),
+          y: object.y + node.y(),
+        });
+        node.position({ x: 0, y: 0 });
+      }}
+      onTransformEnd={(event) => {
+        const node = event.target as Konva.Line;
+        const transform = node.getTransform();
+        const points = node.points();
+        const start = transform.point({ x: points[0] ?? object.x, y: points[1] ?? object.y });
+        const end = transform.point({
+          x: points[2] ?? object.x + object.width,
+          y: points[3] ?? object.y + object.height,
+        });
+        node.position({ x: 0, y: 0 });
+        node.scale({ x: 1, y: 1 });
+        node.rotation(0);
+        onChange({
+          x: start.x,
+          y: start.y,
+          width: end.x - start.x,
+          height: end.y - start.y,
+          rotation: 0,
+        });
+      }}
     />
   );
 }

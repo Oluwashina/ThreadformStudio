@@ -16,24 +16,19 @@ function drawShape(ctx: CanvasRenderingContext2D, object: ShapeObject): void {
   ctx.strokeStyle = object.color;
   ctx.lineWidth = object.strokeWidth;
   ctx.globalAlpha = object.opacity;
+  ctx.globalCompositeOperation = object.alphaLocked ? "source-atop" : "source-over";
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  ctx.translate(object.x + object.width / 2, object.y + object.height / 2);
+  ctx.rotate(((object.rotation ?? 0) * Math.PI) / 180);
   ctx.beginPath();
   if (object.shape === "rect") {
-    ctx.rect(object.x, object.y, object.width, object.height);
+    ctx.rect(-object.width / 2, -object.height / 2, object.width, object.height);
   } else if (object.shape === "ellipse") {
-    ctx.ellipse(
-      object.x + object.width / 2,
-      object.y + object.height / 2,
-      Math.abs(object.width) / 2,
-      Math.abs(object.height) / 2,
-      0,
-      0,
-      Math.PI * 2,
-    );
+    ctx.ellipse(0, 0, Math.abs(object.width) / 2, Math.abs(object.height) / 2, 0, 0, Math.PI * 2);
   } else {
-    ctx.moveTo(object.x, object.y);
-    ctx.lineTo(object.x + object.width, object.y + object.height);
+    ctx.moveTo(-object.width / 2, -object.height / 2);
+    ctx.lineTo(object.width / 2, object.height / 2);
   }
   ctx.stroke();
   ctx.restore();
@@ -66,6 +61,7 @@ export async function renderLayerMask(
         object.tool === "eraser" ? 1 : object.opacity,
         object.tool === "eraser" ? "destination-out" : "source-over",
         brushForTool(object.tool),
+        Boolean(object.alphaLocked),
       );
       continue;
     }
@@ -93,4 +89,35 @@ export async function renderLayerMask(
 
   ctx.restore();
   return canvas;
+}
+
+export async function maskBlobToLayer(
+  blob: Blob,
+  layer: Layer,
+  assets: Record<string, AssetRecord>,
+  documentWidth: number,
+  documentHeight: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Promise<Blob | null> {
+  const mask = await renderLayerMask({ ...layer, opacity: 1 }, assets, documentWidth, documentHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return null;
+  }
+  const src = URL.createObjectURL(blob);
+  const image = await loadImage(src);
+  URL.revokeObjectURL(src);
+  if (!image) {
+    return null;
+  }
+  ctx.drawImage(image, 0, 0, width, height);
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.drawImage(mask, x, y, width, height, 0, 0, width, height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }

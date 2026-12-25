@@ -119,6 +119,7 @@ export function drawVariableStroke(
   opacity: number,
   composite: GlobalCompositeOperation = "source-over",
   brush: BrushId = "marker",
+  alphaLocked = false,
 ): void {
   if (points.length === 0) {
     return;
@@ -151,7 +152,7 @@ export function drawVariableStroke(
   paintRibbon(ribbon, points, width, color, style);
 
   ctx.save();
-  ctx.globalCompositeOperation = composite;
+  ctx.globalCompositeOperation = alphaLocked && composite === "source-over" ? "source-atop" : composite;
   ctx.globalAlpha = opacity * style.opacityScale;
   if (style.blur > 0) {
     ctx.filter = `blur(${style.blur}px)`;

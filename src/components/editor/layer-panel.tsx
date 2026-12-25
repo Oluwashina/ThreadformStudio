@@ -17,6 +17,7 @@ export function LayerPanel() {
   const toggleLayerVisibility = useEditorStore((state) => state.toggleLayerVisibility);
   const toggleLayerLock = useEditorStore((state) => state.toggleLayerLock);
   const toggleLayerClip = useEditorStore((state) => state.toggleLayerClip);
+  const toggleLayerAlphaLock = useEditorStore((state) => state.toggleLayerAlphaLock);
   const toggleLayerBlend = useEditorStore((state) => state.toggleLayerBlend);
   const setLayerOpacity = useEditorStore((state) => state.setLayerOpacity);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
@@ -109,6 +110,14 @@ export function LayerPanel() {
                     onClick={() => toggleLayerBlend(layer.id)}
                   >
                     {layer.blendMode === "multiply" ? "Multiply" : "Normal"}
+                  </Button>
+                  <Button
+                    variant={layer.alphaLocked ? "default" : "outline"}
+                    size="sm"
+                    className="w-full"
+                    onClick={() => toggleLayerAlphaLock(layer.id)}
+                  >
+                    {layer.alphaLocked ? "Alpha locked" : "Alpha lock"}
                   </Button>
                   <div className="flex items-center justify-between">
                     <div className="flex gap-1">

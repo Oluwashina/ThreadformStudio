@@ -11,14 +11,28 @@ function captureArtwork(pixelRatio: number): string {
   }
 
   const rect = artboard.getClientRect({ skipShadow: true, skipStroke: true });
-  return stage.toDataURL({
+  const source = stage.toCanvas({
     x: rect.x,
     y: rect.y,
     width: rect.width,
     height: rect.height,
     pixelRatio,
-    mimeType: "image/png",
   });
+  if (!useEditorStore.getState().canvasFlipped) {
+    return source.toDataURL("image/png");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return source.toDataURL("image/png");
+  }
+  context.translate(canvas.width, 0);
+  context.scale(-1, 1);
+  context.drawImage(source, 0, 0);
+  return canvas.toDataURL("image/png");
 }
 
 export function exportArtworkPng(filename: string): string {

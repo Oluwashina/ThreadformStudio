@@ -99,11 +99,11 @@ export function EditorShell({ projectId }: { projectId: string }) {
             </p>
           ) : null}
           <p className="pointer-events-none absolute bottom-3 left-3 hidden rounded-sm bg-[#f6f0e7]/90 px-2 py-1 text-[10px] tracking-[0.14em] text-[#6f675e] uppercase md:block">
-            Draw with mouse or stylus · Space to pan · Scroll to zoom
+            Draw with mouse or stylus · Space to pan · Scroll to zoom · F to flip
           </p>
           {isCompact ? (
             <p className="pointer-events-none absolute bottom-3 left-3 rounded-sm bg-[#f6f0e7]/90 px-2 py-1 text-[10px] tracking-[0.14em] text-[#6f675e] uppercase">
-              Draw with a finger · Pinch to zoom
+              Draw with a finger · Pinch to zoom · Two-finger tap to undo
             </p>
           ) : null}
         </main>

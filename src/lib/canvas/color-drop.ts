@@ -25,22 +25,16 @@ function strokeShape(ctx: CanvasRenderingContext2D, object: ShapeObject): void {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalAlpha = 1;
+  ctx.translate(object.x + object.width / 2, object.y + object.height / 2);
+  ctx.rotate(((object.rotation ?? 0) * Math.PI) / 180);
   ctx.beginPath();
   if (object.shape === "rect") {
-    ctx.rect(object.x, object.y, object.width, object.height);
+    ctx.rect(-object.width / 2, -object.height / 2, object.width, object.height);
   } else if (object.shape === "ellipse") {
-    ctx.ellipse(
-      object.x + object.width / 2,
-      object.y + object.height / 2,
-      Math.abs(object.width) / 2,
-      Math.abs(object.height) / 2,
-      0,
-      0,
-      Math.PI * 2,
-    );
+    ctx.ellipse(0, 0, Math.abs(object.width) / 2, Math.abs(object.height) / 2, 0, 0, Math.PI * 2);
   } else {
-    ctx.moveTo(object.x, object.y);
-    ctx.lineTo(object.x + object.width, object.y + object.height);
+    ctx.moveTo(-object.width / 2, -object.height / 2);
+    ctx.lineTo(object.width / 2, object.height / 2);
   }
   ctx.stroke();
   ctx.restore();

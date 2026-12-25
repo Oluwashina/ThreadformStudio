@@ -55,6 +55,7 @@ export interface StrokeObject {
   strokeWidth: number;
   opacity: number;
   points: StrokePoint[];
+  alphaLocked?: boolean;
 }
 
 export interface ShapeObject {
@@ -68,6 +69,8 @@ export interface ShapeObject {
   y: number;
   width: number;
   height: number;
+  rotation?: number;
+  alphaLocked?: boolean;
 }
 
 export interface ImageObject {
@@ -93,6 +96,7 @@ export interface Layer {
   visible: boolean;
   locked: boolean;
   clipped: boolean;
+  alphaLocked: boolean;
   blendMode: LayerBlendMode;
   opacity: number;
   objects: CanvasObject[];
