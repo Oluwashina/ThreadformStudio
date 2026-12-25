@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Eye, EyeOff, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Layers2, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -16,6 +16,8 @@ export function LayerPanel() {
   const deleteLayer = useEditorStore((state) => state.deleteLayer);
   const toggleLayerVisibility = useEditorStore((state) => state.toggleLayerVisibility);
   const toggleLayerLock = useEditorStore((state) => state.toggleLayerLock);
+  const toggleLayerClip = useEditorStore((state) => state.toggleLayerClip);
+  const toggleLayerBlend = useEditorStore((state) => state.toggleLayerBlend);
   const setLayerOpacity = useEditorStore((state) => state.setLayerOpacity);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -76,6 +78,17 @@ export function LayerPanel() {
                 <Button variant="ghost" size="icon-xs" onClick={() => toggleLayerLock(layer.id)}>
                   {layer.locked ? <Lock /> : <LockOpen />}
                 </Button>
+                {documentState.layers[0]?.id !== layer.id ? (
+                  <Button
+                    variant={layer.clipped ? "default" : "ghost"}
+                    size="icon-xs"
+                    aria-label="Clip to layer below"
+                    title="Clip to layer below"
+                    onClick={() => toggleLayerClip(layer.id)}
+                  >
+                    <Layers2 />
+                  </Button>
+                ) : null}
               </div>
               {active ? (
                 <div className="mt-2 space-y-2">
@@ -89,6 +102,14 @@ export function LayerPanel() {
                       setLayerOpacity(layer.id, next ?? layer.opacity);
                     }}
                   />
+                  <Button
+                    variant={layer.blendMode === "multiply" ? "default" : "outline"}
+                    size="sm"
+                    className="w-full"
+                    onClick={() => toggleLayerBlend(layer.id)}
+                  >
+                    {layer.blendMode === "multiply" ? "Multiply" : "Normal"}
+                  </Button>
                   <div className="flex items-center justify-between">
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon-xs" onClick={() => reorderLayer(layer.id, "up")}>

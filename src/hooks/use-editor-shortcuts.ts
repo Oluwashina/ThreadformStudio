@@ -10,11 +10,14 @@ const TOOL_KEYS: Record<string, DrawingTool> = {
   b: "brush",
   p: "pencil",
   n: "pen",
+  w: "wash",
+  s: "smudge",
   e: "eraser",
   l: "line",
   r: "rect",
   o: "ellipse",
   i: "eyedropper",
+  g: "fill",
 };
 
 export function useEditorShortcuts(): void {

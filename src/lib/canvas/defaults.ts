@@ -19,6 +19,8 @@ export function createLayer(kind: LayerKind, name?: string): Layer {
     kind,
     visible: true,
     locked: false,
+    clipped: false,
+    blendMode: kind === "color" ? "multiply" : "normal",
     opacity: 1,
     objects: [],
   };

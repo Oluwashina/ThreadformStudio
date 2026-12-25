@@ -7,27 +7,70 @@ import {
   Layer,
   Line,
   Rect,
+  Shape,
   Stage,
   Transformer,
 } from "react-konva";
 import Konva from "konva";
 import { CanvasImage } from "@/components/editor/canvas-image";
-import { flattenStrokePoints, pressureWidth } from "@/lib/canvas/geometry";
+import { LayerClipMask } from "@/components/editor/layer-clip-mask";
+import { brushForTool } from "@/lib/canvas/brushes";
+import { colorDropFill } from "@/lib/canvas/color-drop";
+import { renderLayerMask } from "@/lib/canvas/layer-mask";
+import { recognizeQuickShape, type QuickShape } from "@/lib/canvas/quick-shape";
+import { canvasToPngBlob, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { registerStage } from "@/lib/canvas/stage-registry";
+import { drawVariableStroke, konvaRawContext, smoothStroke } from "@/lib/canvas/stroke-path";
 import { rgbToHex } from "@/lib/color";
-import { createId } from "@/lib/ids";
+import { createId, nowIso } from "@/lib/ids";
+import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
 import type { ShapeObject, StrokeObject, StrokePoint, StrokeTool } from "@/types/studio";
 
-function pointerPressure(event: PointerEvent): number {
+function pointerPressure(event: PointerEvent, speed = 0): number {
   if (event.pointerType === "mouse") {
-    return 1;
+    const travel = Math.min(1, speed / 28);
+    return 1 - travel * 0.72;
   }
-  return event.pressure > 0 ? event.pressure : 0.55;
+  return event.pressure > 0 ? Math.min(1, event.pressure) : 0.55;
 }
 
 function isStrokeTool(tool: string): tool is StrokeTool {
-  return tool === "pencil" || tool === "brush" || tool === "pen" || tool === "eraser" || tool === "line";
+  return tool === "pencil" || tool === "brush" || tool === "pen" || tool === "wash" || tool === "eraser" || tool === "line";
+}
+
+function drawQuickShape(
+  ctx: CanvasRenderingContext2D,
+  shape: QuickShape,
+  color: string,
+  strokeWidth: number,
+  opacity: number,
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeWidth;
+  ctx.globalAlpha = opacity;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  if (shape.kind === "line") {
+    ctx.moveTo(shape.x1, shape.y1);
+    ctx.lineTo(shape.x2, shape.y2);
+  } else if (shape.kind === "rect") {
+    ctx.rect(shape.x, shape.y, shape.width, shape.height);
+  } else {
+    ctx.ellipse(
+      shape.x + shape.width / 2,
+      shape.y + shape.height / 2,
+      Math.abs(shape.width) / 2,
+      Math.abs(shape.height) / 2,
+      0,
+      0,
+      Math.PI * 2,
+    );
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function distanceBetween(a: { x: number; y: number }, b: { x: number; y: number }): number {
@@ -40,10 +83,19 @@ export function CanvasStage() {
   const artboardRef = useRef<Konva.Group>(null);
   const transformerRef = useRef<Konva.Transformer>(null);
   const selectedNodeRef = useRef<Konva.Image | null>(null);
-  const liveLineRef = useRef<Konva.Line | null>(null);
+  const liveStrokeRef = useRef<Konva.Shape | null>(null);
   const liveShapeRef = useRef<Konva.Rect | Konva.Ellipse | Konva.Line | null>(null);
   const drawingRef = useRef(false);
+  const rawPointsRef = useRef<StrokePoint[]>([]);
   const pointsRef = useRef<StrokePoint[]>([]);
+  const lastSampleRef = useRef<{ x: number; y: number } | null>(null);
+  const quickShapeRef = useRef<QuickShape | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const smudgeBaseRef = useRef<HTMLCanvasElement | null>(null);
+  const smudgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const smudgeImageRef = useRef<Konva.Image | null>(null);
+  const smudgeReadyRef = useRef<Promise<HTMLCanvasElement | null> | null>(null);
+  const smudgeSessionRef = useRef<{ base: HTMLCanvasElement | null } | null>(null);
   const shapeStartRef = useRef<{ x: number; y: number } | null>(null);
   const panningRef = useRef(false);
   const panOriginRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
@@ -60,12 +112,16 @@ export function CanvasStage() {
   const color = useEditorStore((state) => state.color);
   const strokeWidth = useEditorStore((state) => state.strokeWidth);
   const opacity = useEditorStore((state) => state.opacity);
+  const streamline = useEditorStore((state) => state.streamline);
+  const pressureSmoothing = useEditorStore((state) => state.pressureSmoothing);
   const zoom = useEditorStore((state) => state.zoom);
   const pan = useEditorStore((state) => state.pan);
   const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
   const spacePanning = useEditorStore((state) => state.spacePanning);
   const addStroke = useEditorStore((state) => state.addStroke);
   const addShape = useEditorStore((state) => state.addShape);
+  const replaceLayerObjects = useEditorStore((state) => state.replaceLayerObjects);
+  const setNotice = useEditorStore((state) => state.setNotice);
   const updateObject = useEditorStore((state) => state.updateObject);
   const setSelectedObjectId = useEditorStore((state) => state.setSelectedObjectId);
   const setColor = useEditorStore((state) => state.setColor);
@@ -74,6 +130,20 @@ export function CanvasStage() {
   const setPan = useEditorStore((state) => state.setPan);
 
   const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !documentState) {
+      return;
+    }
+    for (const layer of documentState.layers) {
+      const node = stage.findOne(`#layer-${layer.id}`) as Konva.Layer | undefined;
+      const canvas = node?.getCanvas()._canvas;
+      if (canvas) {
+        canvas.style.mixBlendMode = layer.blendMode === "multiply" ? "multiply" : "normal";
+      }
+    }
+  }, [documentState, pan, size, zoom]);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -162,6 +232,66 @@ export function CanvasStage() {
     return (stage.findOne(`#layer-${activeLayerId}`) as Konva.Layer | undefined) ?? null;
   };
 
+  const activeLayerContent = (): Konva.Container | null => {
+    const layer = activeLayerNode();
+    const activeLayerId = useEditorStore.getState().activeLayerId;
+    if (!layer || !activeLayerId) {
+      return null;
+    }
+    return (layer.findOne(`.content-${activeLayerId}`) as Konva.Group | undefined) ?? layer;
+  };
+
+  const refreshStrokePoints = () => {
+    const currentTool = useEditorStore.getState().tool;
+    if (currentTool === "line") {
+      pointsRef.current = rawPointsRef.current;
+      return;
+    }
+    pointsRef.current = smoothStroke(rawPointsRef.current, streamline, pressureSmoothing);
+  };
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const scheduleQuickShape = () => {
+    clearHoldTimer();
+    const currentTool = useEditorStore.getState().tool;
+    if (currentTool === "eraser" || currentTool === "smudge" || currentTool === "line") {
+      return;
+    }
+    holdTimerRef.current = window.setTimeout(() => {
+      const shape = recognizeQuickShape(pointsRef.current);
+      if (!shape) {
+        return;
+      }
+      quickShapeRef.current = shape;
+      liveStrokeRef.current?.getLayer()?.batchDraw();
+      setNotice(
+        shape.kind === "line" ? "QuickShape · Line" : shape.kind === "rect" ? "QuickShape · Rectangle" : "QuickShape · Ellipse",
+      );
+    }, 480);
+  };
+
+  const refreshSmudgePreview = () => {
+    const base = smudgeBaseRef.current;
+    const canvas = smudgeCanvasRef.current;
+    if (!base || !canvas) {
+      return;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(base, 0, 0);
+    smudgeAlongStroke(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
+    smudgeImageRef.current?.getLayer()?.batchDraw();
+  };
+
   const finishStroke = () => {
     if (panningRef.current) {
       panningRef.current = false;
@@ -172,20 +302,112 @@ export function CanvasStage() {
       return;
     }
     drawingRef.current = false;
+    clearHoldTimer();
 
-    if (liveLineRef.current) {
+    if (useEditorStore.getState().tool === "smudge") {
+      const layerId = useEditorStore.getState().activeLayerId;
+      const project = useEditorStore.getState().project;
+      const documentNow = useEditorStore.getState().document;
+      const content = activeLayerContent();
+      const readyPromise = smudgeReadyRef.current;
+      const session = smudgeSessionRef.current;
+      const previewCanvas = smudgeCanvasRef.current;
+      const strokePoints = pointsRef.current.map((point) => ({ ...point }));
+      const radius = Math.max(6, strokeWidth * 1.4);
+      const strength = opacity;
+      void (async () => {
+        try {
+          const ready = readyPromise ? await readyPromise : previewCanvas;
+          const source = session?.base ?? null;
+          if (!ready || !source || !layerId || !project || !documentNow) {
+            return;
+          }
+          const commit = document.createElement("canvas");
+          commit.width = source.width;
+          commit.height = source.height;
+          const commitContext = commit.getContext("2d");
+          if (!commitContext) {
+            return;
+          }
+          commitContext.drawImage(source, 0, 0);
+          smudgeAlongStroke(commit, strokePoints, radius, strength);
+          const blob = await canvasToPngBlob(commit);
+          if (!blob) {
+            return;
+          }
+          const asset = await getPersistence().saveAsset(
+            {
+              id: createId(),
+              projectId: project.id,
+              name: "Smudge",
+              mimeType: "image/png",
+              width: documentNow.width,
+              height: documentNow.height,
+              src: "",
+              createdAt: nowIso(),
+            },
+            blob,
+          );
+          useEditorStore.getState().upsertAsset(asset);
+          replaceLayerObjects(layerId, [
+            {
+              id: createId(),
+              type: "image",
+              assetId: asset.id,
+              kind: "smudge",
+              x: 0,
+              y: 0,
+              width: documentNow.width,
+              height: documentNow.height,
+              rotation: 0,
+              opacity: 1,
+              locked: false,
+            },
+          ]);
+        } finally {
+          smudgeImageRef.current?.destroy();
+          smudgeImageRef.current = null;
+          content?.getChildren().forEach((child) => child.show());
+          content?.getLayer()?.batchDraw();
+        }
+      })();
+      rawPointsRef.current = [];
+      pointsRef.current = [];
+      lastSampleRef.current = null;
+      smudgeBaseRef.current = null;
+      smudgeCanvasRef.current = null;
+      smudgeReadyRef.current = null;
+      smudgeSessionRef.current = null;
+      return;
+    }
+
+    if (liveStrokeRef.current) {
       const currentTool = useEditorStore.getState().tool;
+      refreshStrokePoints();
       const points = pointsRef.current;
-      liveLineRef.current.destroy();
-      liveLineRef.current = null;
-      if (points.length > 0 && isStrokeTool(currentTool)) {
+      const snapped = quickShapeRef.current;
+      liveStrokeRef.current.destroy();
+      liveStrokeRef.current = null;
+      if (snapped) {
+        addShape({
+          id: createId(),
+          type: "shape",
+          shape: snapped.kind === "line" ? "line" : snapped.kind,
+          color,
+          strokeWidth,
+          opacity,
+          x: snapped.kind === "line" ? snapped.x1 : snapped.x,
+          y: snapped.kind === "line" ? snapped.y1 : snapped.y,
+          width: snapped.kind === "line" ? snapped.x2 - snapped.x1 : snapped.width,
+          height: snapped.kind === "line" ? snapped.y2 - snapped.y1 : snapped.height,
+        });
+      } else if (points.length > 0 && isStrokeTool(currentTool)) {
         const stroke: StrokeObject = {
           id: createId(),
           type: "stroke",
           tool: currentTool,
           color,
-          strokeWidth:
-            currentTool === "pencil" ? Math.max(1, strokeWidth * 0.55) : strokeWidth,
+          strokeWidth,
           opacity,
           points:
             currentTool === "line" && points.length > 1
@@ -194,7 +416,10 @@ export function CanvasStage() {
         };
         addStroke(stroke);
       }
+      rawPointsRef.current = [];
       pointsRef.current = [];
+      lastSampleRef.current = null;
+      quickShapeRef.current = null;
       return;
     }
 
@@ -311,6 +536,61 @@ export function CanvasStage() {
       return;
     }
 
+    if (currentTool === "fill") {
+      void (async () => {
+        const store = useEditorStore.getState();
+        if (!store.document || !store.project) {
+          return;
+        }
+        const result = await colorDropFill(store.document, point.x, point.y, store.color, store.opacity);
+        if ("error" in result) {
+          store.setNotice(result.error);
+          return;
+        }
+        const target =
+          store.document.layers.find((item) => item.kind === "color" && item.visible && !item.locked) ??
+          store.document.layers.find(
+            (item) => item.id === store.activeLayerId && item.visible && !item.locked,
+          );
+        if (!target) {
+          store.setNotice("Unlock a color layer before filling.");
+          return;
+        }
+        const asset = await getPersistence().saveAsset(
+          {
+            id: createId(),
+            projectId: store.project.id,
+            name: "ColorDrop",
+            mimeType: "image/png",
+            width: result.width,
+            height: result.height,
+            src: "",
+            createdAt: nowIso(),
+          },
+          result.blob,
+        );
+        store.upsertAsset(asset);
+        store.addImage(
+          {
+            id: createId(),
+            type: "image",
+            assetId: asset.id,
+            kind: "fill",
+            x: result.x,
+            y: result.y,
+            width: result.width,
+            height: result.height,
+            rotation: 0,
+            opacity: 1,
+            locked: false,
+          },
+          target.id,
+        );
+        store.setNotice(null);
+      })();
+      return;
+    }
+
     if (currentTool === "eyedropper") {
       const stage = stageRef.current;
       if (!stage) {
@@ -338,41 +618,93 @@ export function CanvasStage() {
       return;
     }
 
-    if (isStrokeTool(currentTool)) {
+    if (currentTool === "smudge") {
       drawingRef.current = true;
-      pointsRef.current = [point];
-      const konvaLayer = activeLayerNode();
-      if (!konvaLayer) {
+      lastSampleRef.current = { x: event.clientX, y: event.clientY };
+      rawPointsRef.current = [point];
+      refreshStrokePoints();
+      const store = useEditorStore.getState();
+      const active = store.document?.layers.find((item) => item.id === store.activeLayerId);
+      const content = activeLayerContent();
+      if (!active || !content || !store.document) {
         return;
       }
-      const width =
-        currentTool === "brush" || currentTool === "eraser"
-          ? pressureWidth(strokeWidth, point.pressure)
-          : currentTool === "pencil"
-            ? Math.max(1, strokeWidth * 0.55)
-            : strokeWidth;
-      const line = new Konva.Line({
-        points: [point.x, point.y],
-        stroke: currentTool === "eraser" ? "#000000" : color,
-        strokeWidth: width,
-        opacity: currentTool === "eraser" ? 1 : opacity,
-        lineCap: "round",
-        lineJoin: "round",
-        tension: currentTool === "pen" ? 0.45 : currentTool === "pencil" ? 0.2 : 0.35,
-        globalCompositeOperation: currentTool === "eraser" ? "destination-out" : "source-over",
+      content.getChildren().forEach((child) => child.hide());
+      const session = { base: null as HTMLCanvasElement | null };
+      smudgeSessionRef.current = session;
+      smudgeReadyRef.current = renderLayerMask(
+        { ...active, opacity: 1 },
+        store.assets,
+        store.document.width,
+        store.document.height,
+      ).then(
+        (canvas) => {
+          session.base = canvas;
+          smudgeBaseRef.current = canvas;
+          const working = document.createElement("canvas");
+          working.width = canvas.width;
+          working.height = canvas.height;
+          working.getContext("2d")?.drawImage(canvas, 0, 0);
+          smudgeCanvasRef.current = working;
+          const image = new Konva.Image({
+            image: working,
+            width: store.document?.width,
+            height: store.document?.height,
+            listening: false,
+          });
+          content.add(image);
+          smudgeImageRef.current = image;
+          refreshSmudgePreview();
+          return working;
+        },
+      );
+      return;
+    }
+
+    if (isStrokeTool(currentTool)) {
+      drawingRef.current = true;
+      lastSampleRef.current = { x: event.clientX, y: event.clientY };
+      rawPointsRef.current = [point];
+      quickShapeRef.current = null;
+      refreshStrokePoints();
+      const content = activeLayerContent();
+      if (!content) {
+        return;
+      }
+      const stroke = new Konva.Shape({
         listening: false,
+        sceneFunc: (context) => {
+          const raw = konvaRawContext(context as unknown as { _context?: CanvasRenderingContext2D });
+          if (!raw) {
+            return;
+          }
+          if (quickShapeRef.current) {
+            drawQuickShape(raw, quickShapeRef.current, color, strokeWidth, opacity);
+            return;
+          }
+          drawVariableStroke(
+            raw,
+            pointsRef.current,
+            strokeWidth,
+            currentTool === "eraser" ? "#000000" : color,
+            currentTool === "eraser" ? 1 : opacity,
+            currentTool === "eraser" ? "destination-out" : "source-over",
+            currentTool === "eraser" ? "marker" : brushForTool(currentTool),
+          );
+        },
       });
-      konvaLayer.add(line);
-      liveLineRef.current = line;
-      konvaLayer.batchDraw();
+      content.add(stroke);
+      liveStrokeRef.current = stroke;
+      content.getLayer()?.batchDraw();
+      scheduleQuickShape();
       return;
     }
 
     if (currentTool === "rect" || currentTool === "ellipse" || currentTool === "line") {
       drawingRef.current = true;
       shapeStartRef.current = { x: point.x, y: point.y };
-      const konvaLayer = activeLayerNode();
-      if (!konvaLayer) {
+      const content = activeLayerContent();
+      if (!content) {
         return;
       }
       if (currentTool === "rect") {
@@ -386,7 +718,7 @@ export function CanvasStage() {
           opacity,
           listening: false,
         });
-        konvaLayer.add(shape);
+        content.add(shape);
         liveShapeRef.current = shape;
       } else if (currentTool === "ellipse") {
         const shape = new Konva.Ellipse({
@@ -399,7 +731,7 @@ export function CanvasStage() {
           opacity,
           listening: false,
         });
-        konvaLayer.add(shape);
+        content.add(shape);
         liveShapeRef.current = shape;
       } else {
         const shape = new Konva.Line({
@@ -409,10 +741,10 @@ export function CanvasStage() {
           opacity,
           listening: false,
         });
-        konvaLayer.add(shape);
+        content.add(shape);
         liveShapeRef.current = shape;
       }
-      konvaLayer.batchDraw();
+      content.getLayer()?.batchDraw();
     }
   };
 
@@ -465,28 +797,36 @@ export function CanvasStage() {
     const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? [];
     const samples = coalesced.length > 0 ? coalesced : [event.nativeEvent];
     for (const sample of samples) {
-      const point = clientToArtboard(sample.clientX, sample.clientY, pointerPressure(sample));
+      const previous = lastSampleRef.current;
+      const speed = previous ? Math.hypot(sample.clientX - previous.x, sample.clientY - previous.y) : 0;
+      lastSampleRef.current = { x: sample.clientX, y: sample.clientY };
+      const point = clientToArtboard(sample.clientX, sample.clientY, pointerPressure(sample, speed));
       if (!point) {
         continue;
       }
 
-      if (liveLineRef.current) {
-        const last = pointsRef.current[pointsRef.current.length - 1];
+      if (useEditorStore.getState().tool === "smudge") {
+        const last = rawPointsRef.current[rawPointsRef.current.length - 1];
         if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.4) {
           continue;
         }
-        pointsRef.current.push(point);
-        const toolNow = useEditorStore.getState().tool;
-        if (toolNow === "line") {
-          const start = pointsRef.current[0];
-          liveLineRef.current.points([start.x, start.y, point.x, point.y]);
-        } else {
-          liveLineRef.current.points(flattenStrokePoints(pointsRef.current));
-          if (toolNow === "brush" || toolNow === "eraser") {
-            liveLineRef.current.strokeWidth(pressureWidth(strokeWidth, point.pressure));
-          }
+        rawPointsRef.current.push(point);
+        refreshStrokePoints();
+        refreshSmudgePreview();
+        continue;
+      }
+
+      if (liveStrokeRef.current) {
+        const last = rawPointsRef.current[rawPointsRef.current.length - 1];
+        if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.4) {
+          continue;
         }
-        liveLineRef.current.getLayer()?.batchDraw();
+        if (!quickShapeRef.current) {
+          rawPointsRef.current.push(point);
+          refreshStrokePoints();
+          scheduleQuickShape();
+        }
+        liveStrokeRef.current.getLayer()?.batchDraw();
         continue;
       }
 
@@ -545,6 +885,9 @@ export function CanvasStage() {
     if (tool === "eyedropper") {
       return "copy";
     }
+    if (tool === "fill") {
+      return "cell";
+    }
     return "crosshair";
   }, [spacePanning, tool]);
 
@@ -600,7 +943,7 @@ export function CanvasStage() {
             )}
           </Group>
         </Layer>
-        {documentState.layers.map((layer) =>
+        {documentState.layers.map((layer, index) =>
           layer.visible ? (
             <Layer
               key={layer.id}
@@ -609,6 +952,7 @@ export function CanvasStage() {
               listening={!layer.locked}
             >
               <Group
+                name={`content-${layer.id}`}
                 x={pan.x}
                 y={pan.y}
                 scaleX={zoom}
@@ -620,30 +964,7 @@ export function CanvasStage() {
               >
                 {layer.objects.map((object) => {
                   if (object.type === "stroke") {
-                    const eraser = object.tool === "eraser";
-                    return (
-                      <Line
-                        key={object.id}
-                        points={
-                          object.tool === "line" && object.points.length >= 2
-                            ? [
-                                object.points[0].x,
-                                object.points[0].y,
-                                object.points[object.points.length - 1].x,
-                                object.points[object.points.length - 1].y,
-                              ]
-                            : flattenStrokePoints(object.points)
-                        }
-                        stroke={eraser ? "#000000" : object.color}
-                        strokeWidth={object.strokeWidth}
-                        opacity={eraser ? 1 : object.opacity}
-                        lineCap="round"
-                        lineJoin="round"
-                        tension={object.tool === "pen" ? 0.45 : object.tool === "line" ? 0 : 0.3}
-                        globalCompositeOperation={eraser ? "destination-out" : "source-over"}
-                        listening={false}
-                      />
-                    );
+                    return <StrokeNode key={object.id} object={object} />;
                   }
 
                   if (object.type === "shape") {
@@ -666,6 +987,14 @@ export function CanvasStage() {
                     />
                   );
                 })}
+                {layer.clipped && index > 0 ? (
+                  <LayerClipMask
+                    source={documentState.layers[index - 1]}
+                    assets={assets}
+                    width={documentState.width}
+                    height={documentState.height}
+                  />
+                ) : null}
               </Group>
             </Layer>
           ) : null,
@@ -683,6 +1012,29 @@ export function CanvasStage() {
       </Stage>
       ) : null}
     </div>
+  );
+}
+
+function StrokeNode({ object }: { object: StrokeObject }) {
+  return (
+    <Shape
+      listening={false}
+      sceneFunc={(context) => {
+        const raw = konvaRawContext(context as unknown as { _context?: CanvasRenderingContext2D });
+        if (!raw) {
+          return;
+        }
+        drawVariableStroke(
+          raw,
+          object.points,
+          object.strokeWidth,
+          object.tool === "eraser" ? "#000000" : object.color,
+          object.tool === "eraser" ? 1 : object.opacity,
+          object.tool === "eraser" ? "destination-out" : "source-over",
+          object.tool === "eraser" ? "marker" : brushForTool(object.tool),
+        );
+      }}
+    />
   );
 }
 

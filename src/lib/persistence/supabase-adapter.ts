@@ -369,6 +369,7 @@ export const supabaseAdapter: PersistenceAdapter = {
       .eq("document_id", data.id)
       .order("sort_order");
 
+    const storedLayers = new Map(stored.layers.map((layer) => [layer.id, layer]));
     const layers: Layer[] =
       layerRows && layerRows.length > 0
         ? layerRows.map((row) => ({
@@ -377,10 +378,16 @@ export const supabaseAdapter: PersistenceAdapter = {
             kind: row.kind,
             visible: row.visible,
             locked: row.locked,
+            clipped: Boolean(row.clipped ?? storedLayers.get(row.id)?.clipped),
+            blendMode: storedLayers.get(row.id)?.blendMode === "multiply" ? "multiply" : "normal",
             opacity: Number(row.opacity),
             objects: row.objects,
           }))
-        : stored.layers;
+        : stored.layers.map((layer) => ({
+            ...layer,
+            clipped: Boolean(layer.clipped),
+            blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
+          }));
 
     return {
       id: data.id,

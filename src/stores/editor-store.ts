@@ -30,6 +30,9 @@ interface EditorState {
   color: string;
   strokeWidth: number;
   opacity: number;
+  streamline: number;
+  pressureSmoothing: number;
+  notice: string | null;
   zoom: number;
   pan: { x: number; y: number };
   selectedObjectId: string | null;
@@ -52,6 +55,9 @@ interface EditorState {
   setColor: (color: string) => void;
   setStrokeWidth: (width: number) => void;
   setOpacity: (opacity: number) => void;
+  setStreamline: (streamline: number) => void;
+  setPressureSmoothing: (pressureSmoothing: number) => void;
+  setNotice: (notice: string | null) => void;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
   setSelectedObjectId: (id: string | null) => void;
@@ -75,6 +81,9 @@ interface EditorState {
   deleteLayer: (layerId: string) => void;
   toggleLayerVisibility: (layerId: string) => void;
   toggleLayerLock: (layerId: string) => void;
+  toggleLayerClip: (layerId: string) => void;
+  toggleLayerBlend: (layerId: string) => void;
+  replaceLayerObjects: (layerId: string, objects: CanvasObject[]) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
   reorderLayer: (layerId: string, direction: "up" | "down") => void;
   setBackground: (background: string) => void;
@@ -88,6 +97,16 @@ interface EditorState {
 
 function findObjectLayer(document: CanvasDocument, objectId: string): Layer | undefined {
   return document.layers.find((layer) => layer.objects.some((object) => object.id === objectId));
+}
+
+function normalizeDocument(document: CanvasDocument): CanvasDocument {
+  const next = cloneDocument(document);
+  next.layers = next.layers.map((layer) => ({
+    ...layer,
+    clipped: Boolean(layer.clipped),
+    blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
+  }));
+  return next;
 }
 
 function pushHistory(history: CanvasDocument[], historyIndex: number, document: CanvasDocument) {
@@ -113,6 +132,9 @@ const initialState = {
   color: "#1c1917",
   strokeWidth: 4,
   opacity: 1,
+  streamline: 0.5,
+  pressureSmoothing: 0.4,
+  notice: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
   selectedObjectId: null as string | null,
@@ -137,12 +159,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ready: true,
       project,
       variations,
-      document: cloneDocument(document),
+      document: normalizeDocument(document),
       assets: Object.fromEntries(assets.map((asset) => [asset.id, asset])),
       palettes,
       activeLayerId: drawingLayer?.id ?? document.layers[0]?.id ?? null,
       selectedObjectId: null,
-      history: [cloneDocument(document)],
+      history: [normalizeDocument(document)],
       historyIndex: 0,
       saveStatus: "saved",
       zoom: 1,
@@ -156,6 +178,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setColor: (color) => set({ color }),
   setStrokeWidth: (strokeWidth) => set({ strokeWidth }),
   setOpacity: (opacity) => set({ opacity }),
+  setStreamline: (streamline) => set({ streamline }),
+  setPressureSmoothing: (pressureSmoothing) => set({ pressureSmoothing }),
+  setNotice: (notice) => set({ notice }),
   setZoom: (zoom) => set({ zoom }),
   setPan: (pan) => set({ pan }),
   setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
@@ -222,6 +247,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     layer.objects.push(image);
     get().commitDocument(next);
+
+    if (image.kind === "fill" || image.kind === "smudge") {
+      set({ selectedObjectId: null });
+      return;
+    }
 
     if (image.kind === "croquis") {
       const drawingLayer =
@@ -335,6 +365,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
     layer.locked = !layer.locked;
+    get().commitDocument(next);
+  },
+
+  toggleLayerClip: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const index = document.layers.findIndex((item) => item.id === layerId);
+    if (index <= 0) {
+      return;
+    }
+    const next = cloneDocument(document);
+    next.layers[index].clipped = !next.layers[index].clipped;
+    get().commitDocument(next);
+  },
+
+  toggleLayerBlend: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.blendMode = layer.blendMode === "multiply" ? "normal" : "multiply";
+    get().commitDocument(next);
+  },
+
+  replaceLayerObjects: (layerId, objects) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer || layer.locked) {
+      return;
+    }
+    layer.objects = objects;
     get().commitDocument(next);
   },
 

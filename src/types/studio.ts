@@ -28,11 +28,18 @@ export type DrawingTool =
   | "line"
   | "rect"
   | "ellipse"
-  | "eyedropper";
+  | "eyedropper"
+  | "fill"
+  | "wash"
+  | "smudge";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
-export type StrokeTool = "pencil" | "brush" | "pen" | "eraser" | "line";
+export type StrokeTool = "pencil" | "brush" | "pen" | "wash" | "eraser" | "line";
+
+export type BrushId = "pencil" | "ink" | "marker" | "wash";
+
+export type LayerBlendMode = "normal" | "multiply";
 
 export interface StrokePoint {
   x: number;
@@ -67,7 +74,7 @@ export interface ImageObject {
   id: string;
   type: "image";
   assetId: string;
-  kind: "reference" | "croquis" | "import";
+  kind: "reference" | "croquis" | "import" | "fill" | "smudge";
   x: number;
   y: number;
   width: number;
@@ -85,6 +92,8 @@ export interface Layer {
   kind: LayerKind;
   visible: boolean;
   locked: boolean;
+  clipped: boolean;
+  blendMode: LayerBlendMode;
   opacity: number;
   objects: CanvasObject[];
 }

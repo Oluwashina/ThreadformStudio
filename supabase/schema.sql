@@ -50,6 +50,7 @@ create table if not exists public.layers (
   kind text not null,
   visible boolean not null default true,
   locked boolean not null default false,
+  clipped boolean not null default false,
   opacity numeric not null default 1,
   sort_order integer not null default 0,
   objects jsonb not null default '[]'::jsonb,

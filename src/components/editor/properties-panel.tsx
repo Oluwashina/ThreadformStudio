@@ -14,15 +14,33 @@ const BACKGROUNDS = [
 export function PropertiesPanel() {
   const strokeWidth = useEditorStore((state) => state.strokeWidth);
   const opacity = useEditorStore((state) => state.opacity);
+  const streamline = useEditorStore((state) => state.streamline);
+  const pressureSmoothing = useEditorStore((state) => state.pressureSmoothing);
   const setStrokeWidth = useEditorStore((state) => state.setStrokeWidth);
   const setOpacity = useEditorStore((state) => state.setOpacity);
+  const setStreamline = useEditorStore((state) => state.setStreamline);
+  const setPressureSmoothing = useEditorStore((state) => state.setPressureSmoothing);
   const documentState = useEditorStore((state) => state.document);
   const setBackground = useEditorStore((state) => state.setBackground);
   const zoom = useEditorStore((state) => state.zoom);
+  const tool = useEditorStore((state) => state.tool);
+  const brushLabel =
+    tool === "pencil"
+      ? "Pencil"
+      : tool === "pen" || tool === "line"
+        ? "Ink"
+        : tool === "wash"
+          ? "Wash"
+          : tool === "brush"
+            ? "Marker"
+            : tool === "smudge"
+              ? "Smudge"
+              : null;
 
   return (
     <section className="space-y-4">
       <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Canvas</h2>
+      {brushLabel ? <p className="text-xs text-[#6f675e]">{tool === "smudge" ? "Smudge" : `Brush · ${brushLabel}`}</p> : null}
       <div className="space-y-2">
         <Label>Stroke width · {Math.round(strokeWidth)}</Label>
         <Slider
@@ -46,6 +64,32 @@ export function PropertiesPanel() {
           onValueChange={(value) => {
             const next = Array.isArray(value) ? value[0] : value;
             setOpacity(next ?? opacity);
+          }}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label>StreamLine · {Math.round(streamline * 100)}%</Label>
+        <Slider
+          min={0}
+          max={1}
+          step={0.01}
+          value={[streamline]}
+          onValueChange={(value) => {
+            const next = Array.isArray(value) ? value[0] : value;
+            setStreamline(next ?? streamline);
+          }}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label>Pressure · {Math.round(pressureSmoothing * 100)}%</Label>
+        <Slider
+          min={0}
+          max={1}
+          step={0.01}
+          value={[pressureSmoothing]}
+          onValueChange={(value) => {
+            const next = Array.isArray(value) ? value[0] : value;
+            setPressureSmoothing(next ?? pressureSmoothing);
           }}
         />
       </div>

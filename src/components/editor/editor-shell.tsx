@@ -15,6 +15,8 @@ export function EditorShell({ projectId }: { projectId: string }) {
   const hydrate = useEditorStore((state) => state.hydrate);
   const reset = useEditorStore((state) => state.reset);
   const ready = useEditorStore((state) => state.ready);
+  const notice = useEditorStore((state) => state.notice);
+  const setNotice = useEditorStore((state) => state.setNotice);
   const setLeftOpen = useEditorStore((state) => state.setLeftOpen);
   const setRightOpen = useEditorStore((state) => state.setRightOpen);
   const isCompact = useMediaQuery("(max-width: 960px)");
@@ -22,6 +24,14 @@ export function EditorShell({ projectId }: { projectId: string }) {
 
   useEditorShortcuts();
   useAutosave(ready);
+
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setNotice(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [notice, setNotice]);
 
   useEffect(() => {
     if (isCompact) {
@@ -83,6 +93,11 @@ export function EditorShell({ projectId }: { projectId: string }) {
         {!isCompact ? <LeftToolbar /> : null}
         <main className="relative min-w-0 flex-1">
           <CanvasStage />
+          {notice ? (
+            <p className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-sm bg-[#1c1917] px-3 py-1.5 text-xs text-[#f6f0e7]">
+              {notice}
+            </p>
+          ) : null}
           <p className="pointer-events-none absolute bottom-3 left-3 hidden rounded-sm bg-[#f6f0e7]/90 px-2 py-1 text-[10px] tracking-[0.14em] text-[#6f675e] uppercase md:block">
             Draw with mouse or stylus · Space to pan · Scroll to zoom
           </p>

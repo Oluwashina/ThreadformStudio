@@ -22,8 +22,8 @@ export function averagePressure(points: StrokePoint[]): number {
 }
 
 export function pressureWidth(baseWidth: number, pressure: number): number {
-  const clamped = Math.min(1, Math.max(0.08, pressure || 0.5));
-  return Math.max(0.6, baseWidth * (0.35 + clamped * 0.9));
+  const clamped = Math.min(1, Math.max(0, pressure));
+  return Math.max(0.6, baseWidth * (0.18 + clamped * 0.82));
 }
 
 export function fitRect(

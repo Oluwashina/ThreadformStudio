@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  Blend,
   Circle,
+  Droplets,
   Eraser,
   Hand,
   Minus,
   MousePointer2,
   Paintbrush,
+  PaintBucket,
   PenLine,
   Pencil,
   Pipette,
@@ -20,13 +23,16 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
   { id: "select", label: "Select", icon: MousePointer2 },
   { id: "pan", label: "Pan", icon: Hand },
   { id: "pencil", label: "Pencil", icon: Pencil },
-  { id: "brush", label: "Brush", icon: Paintbrush },
-  { id: "pen", label: "Pen", icon: PenLine },
+  { id: "brush", label: "Marker", icon: Paintbrush },
+  { id: "pen", label: "Ink", icon: PenLine },
+  { id: "wash", label: "Wash", icon: Droplets },
+  { id: "smudge", label: "Smudge", icon: Blend },
   { id: "eraser", label: "Eraser", icon: Eraser },
   { id: "line", label: "Line", icon: Minus },
   { id: "rect", label: "Rectangle", icon: Square },
   { id: "ellipse", label: "Ellipse", icon: Circle },
   { id: "eyedropper", label: "Eyedropper", icon: Pipette },
+  { id: "fill", label: "ColorDrop", icon: PaintBucket },
 ];
 
 export function LeftToolbar({ orientation = "vertical" }: { orientation?: "vertical" | "horizontal" }) {
@@ -36,6 +42,8 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
   const setColor = useEditorStore((state) => state.setColor);
   const strokeWidth = useEditorStore((state) => state.strokeWidth);
   const setStrokeWidth = useEditorStore((state) => state.setStrokeWidth);
+  const streamline = useEditorStore((state) => state.streamline);
+  const setStreamline = useEditorStore((state) => state.setStreamline);
   const leftOpen = useEditorStore((state) => state.leftOpen);
 
   if (!leftOpen && orientation === "vertical") {
@@ -47,7 +55,7 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
       className={
         orientation === "horizontal"
           ? "flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#e0d4c6] bg-[#f6f0e7] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-          : "flex w-[60px] shrink-0 flex-col items-center gap-1 border-r border-[#e0d4c6] bg-[#f6f0e7] py-3"
+          : "flex w-[60px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-[#e0d4c6] bg-[#f6f0e7] py-3"
       }
     >
       {orientation === "horizontal" ? (
@@ -67,6 +75,16 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
             onChange={(event) => setStrokeWidth(Number(event.target.value))}
             className="w-20 accent-[#1c1917]"
             aria-label="Stroke width"
+          />
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={streamline}
+            onChange={(event) => setStreamline(Number(event.target.value))}
+            className="w-16 accent-[#1c1917]"
+            aria-label="StreamLine"
           />
         </label>
       ) : null}
