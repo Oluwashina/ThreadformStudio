@@ -222,6 +222,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     layer.objects.push(image);
     get().commitDocument(next);
+
+    if (image.kind === "croquis") {
+      const drawingLayer =
+        next.layers.find((item) => item.kind === "drawing" && !item.locked && item.visible) ??
+        [...next.layers].reverse().find((item) => !item.locked && item.visible);
+      set({
+        selectedObjectId: null,
+        tool: "brush",
+        activeLayerId: drawingLayer?.id ?? activeLayerId,
+      });
+      return;
+    }
+
     set({ selectedObjectId: image.id, tool: "select", activeLayerId: layer.id });
   },
 

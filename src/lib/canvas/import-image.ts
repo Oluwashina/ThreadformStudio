@@ -45,8 +45,8 @@ export async function importImageToCanvas(
     width: fitted.width,
     height: fitted.height,
     rotation: 0,
-    opacity: kind === "reference" ? 0.7 : 1,
-    locked: false,
+    opacity: kind === "reference" ? 0.7 : kind === "croquis" ? 0.55 : 1,
+    locked: kind === "croquis",
   });
 }
 
