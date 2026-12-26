@@ -24,6 +24,8 @@ export type DrawingTool =
   | "pencil"
   | "brush"
   | "pen"
+  | "liner"
+  | "charcoal"
   | "eraser"
   | "line"
   | "rect"
@@ -31,13 +33,14 @@ export type DrawingTool =
   | "eyedropper"
   | "fill"
   | "wash"
-  | "smudge";
+  | "smudge"
+  | "text";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
-export type StrokeTool = "pencil" | "brush" | "pen" | "wash" | "eraser" | "line";
+export type StrokeTool = "pencil" | "brush" | "pen" | "liner" | "charcoal" | "wash" | "eraser" | "line";
 
-export type BrushId = "pencil" | "ink" | "marker" | "wash";
+export type BrushId = "pencil" | "ink" | "liner" | "marker" | "charcoal" | "wash";
 
 export type LayerBlendMode = "normal" | "multiply";
 
@@ -73,6 +76,36 @@ export interface ShapeObject {
   alphaLocked?: boolean;
 }
 
+export type TextAlign = "left" | "center" | "right";
+
+export interface TextObject {
+  id: string;
+  type: "text";
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  fontFamily: string;
+  align: TextAlign;
+  color: string;
+  opacity: number;
+  rotation?: number;
+}
+
+export type PerspectiveMode = "off" | "1" | "2" | "3";
+
+export interface PerspectiveGuide {
+  mode: PerspectiveMode;
+  vanishingPoints: { x: number; y: number }[];
+  horizonY: number;
+  snap: boolean;
+  density: number;
+  locked: boolean;
+  visible: boolean;
+}
+
 export interface ImageObject {
   id: string;
   type: "image";
@@ -87,7 +120,7 @@ export interface ImageObject {
   locked: boolean;
 }
 
-export type CanvasObject = StrokeObject | ShapeObject | ImageObject;
+export type CanvasObject = StrokeObject | ShapeObject | ImageObject | TextObject;
 
 export interface Layer {
   id: string;
@@ -109,6 +142,7 @@ export interface CanvasDocument {
   height: number;
   background: string;
   layers: Layer[];
+  perspective?: PerspectiveGuide;
 }
 
 export interface AssetRecord {

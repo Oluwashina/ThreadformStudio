@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Sparkles, Trash2 } from "lucide-react";
+import { ColorPicker } from "@/components/editor/color-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,10 +16,12 @@ import { useEditorStore } from "@/stores/editor-store";
 export function PalettePanel() {
   const color = useEditorStore((state) => state.color);
   const setColor = useEditorStore((state) => state.setColor);
+  const recentColors = useEditorStore((state) => state.recentColors);
   const palettes = useEditorStore((state) => state.palettes);
   const setPalettes = useEditorStore((state) => state.setPalettes);
   const project = useEditorStore((state) => state.project);
-  const [hex, setHex] = useState(color);
+  const [hexDraft, setHexDraft] = useState<string | null>(null);
+  const hex = hexDraft ?? color;
   const [paletteName, setPaletteName] = useState("Studio palette");
   const [prompt, setPrompt] = useState("");
   const [suggestion, setSuggestion] = useState<PaletteSuggestionResult | null>(null);
@@ -109,34 +112,40 @@ export function PalettePanel() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Palette</h2>
+      <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Color</h2>
+      <ColorPicker />
       <div className="flex items-center gap-2">
-        <input
-          type="color"
-          value={normalizeHex(color) ?? "#1c1917"}
-          onChange={(event) => {
-            setColor(event.target.value);
-            setHex(event.target.value);
-          }}
-          className="h-8 w-10 cursor-pointer border border-[#e4d9cc] bg-transparent"
-          aria-label="Color picker"
-        />
+        <span className="size-8 border border-[#e4d9cc]" style={{ background: color }} />
         <Input
           value={hex}
-          onChange={(event) => setHex(event.target.value)}
+          onChange={(event) => setHexDraft(event.target.value)}
           onBlur={() => {
             if (isHexColor(hex)) {
               const normalized = normalizeHex(hex);
               if (normalized) {
                 setColor(normalized);
-                setHex(normalized);
               }
-            } else {
-              setHex(color);
             }
+            setHexDraft(null);
           }}
         />
       </div>
+      <div className="flex flex-wrap gap-1.5">
+        {recentColors.map((swatch) => (
+          <button
+            key={swatch}
+            type="button"
+            className="size-6 border border-[#d9cfc2]"
+            style={{ background: swatch }}
+            onClick={() => {
+              setColor(swatch);
+              setHexDraft(null);
+            }}
+            aria-label={`Recent ${swatch}`}
+          />
+        ))}
+      </div>
+      <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Palette</h2>
       <div className="flex gap-2">
         <Input value={paletteName} onChange={(event) => setPaletteName(event.target.value)} />
         <Button
@@ -165,7 +174,7 @@ export function PalettePanel() {
             style={{ background: swatch }}
             onClick={() => {
               setColor(swatch);
-              setHex(swatch);
+              setHexDraft(null);
             }}
             aria-label={`Use ${swatch}`}
           />
@@ -238,7 +247,7 @@ export function PalettePanel() {
                   className="border border-[#e4d9cc] bg-[#fbf7f1] p-1.5 text-left"
                   onClick={() => {
                     setColor(swatch.hex);
-                    setHex(swatch.hex);
+                    setHexDraft(null);
                   }}
                 >
                   <span className="block h-10 border border-[#d9cfc2]" style={{ background: swatch.hex }} />

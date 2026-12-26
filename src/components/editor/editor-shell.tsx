@@ -99,7 +99,7 @@ export function EditorShell({ projectId }: { projectId: string }) {
             </p>
           ) : null}
           <p className="pointer-events-none absolute bottom-3 left-3 hidden rounded-sm bg-[#f6f0e7]/90 px-2 py-1 text-[10px] tracking-[0.14em] text-[#6f675e] uppercase md:block">
-            Draw with mouse or stylus · Space to pan · Scroll to zoom · F to flip
+            Draw with mouse or stylus · Space to pan · T for text · F to flip · M for symmetry · Select to move guides
           </p>
           {isCompact ? (
             <p className="pointer-events-none absolute bottom-3 left-3 rounded-sm bg-[#f6f0e7]/90 px-2 py-1 text-[10px] tracking-[0.14em] text-[#6f675e] uppercase">

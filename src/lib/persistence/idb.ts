@@ -1,5 +1,5 @@
 const DB_NAME = "threadform-studio";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   meta: "meta",
@@ -9,6 +9,7 @@ export const STORES = {
   assets: "assets",
   palettes: "palettes",
   moodboards: "moodboards",
+  timelapse: "timelapse",
 } as const;
 
 type StoreName = (typeof STORES)[keyof typeof STORES];
@@ -41,6 +42,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORES.moodboards)) {
         db.createObjectStore(STORES.moodboards, { keyPath: "projectId" });
+      }
+      if (!db.objectStoreNames.contains(STORES.timelapse)) {
+        db.createObjectStore(STORES.timelapse, { keyPath: "id" });
       }
     };
 

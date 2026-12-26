@@ -2,7 +2,26 @@ import { getRegisteredArtboard, getRegisteredStage } from "@/lib/canvas/stage-re
 import { downloadDataUrl } from "@/lib/export/png";
 import { useEditorStore } from "@/stores/editor-store";
 
-function captureArtwork(pixelRatio: number): string {
+function withHiddenGuides<T>(hideGuides: boolean, run: () => T): T {
+  const stage = getRegisteredStage();
+  if (!stage || !hideGuides) {
+    return run();
+  }
+  const guides = stage.find(".studio-guide");
+  const transformers = stage.find("Transformer");
+  guides.forEach((node) => node.hide());
+  transformers.forEach((node) => node.hide());
+  stage.batchDraw();
+  try {
+    return run();
+  } finally {
+    guides.forEach((node) => node.show());
+    transformers.forEach((node) => node.show());
+    stage.batchDraw();
+  }
+}
+
+export function captureArtworkCanvas(pixelRatio: number, options?: { hideGuides?: boolean }): HTMLCanvasElement {
   const stage = getRegisteredStage();
   const artboard = getRegisteredArtboard();
   const documentState = useEditorStore.getState().document;
@@ -10,29 +29,35 @@ function captureArtwork(pixelRatio: number): string {
     throw new Error("Canvas is not ready to export.");
   }
 
-  const rect = artboard.getClientRect({ skipShadow: true, skipStroke: true });
-  const source = stage.toCanvas({
-    x: rect.x,
-    y: rect.y,
-    width: rect.width,
-    height: rect.height,
-    pixelRatio,
-  });
-  if (!useEditorStore.getState().canvasFlipped) {
-    return source.toDataURL("image/png");
-  }
+  return withHiddenGuides(Boolean(options?.hideGuides), () => {
+    const rect = artboard.getClientRect({ skipShadow: true, skipStroke: true });
+    const source = stage.toCanvas({
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      pixelRatio,
+    });
+    if (!useEditorStore.getState().canvasFlipped) {
+      return source;
+    }
 
-  const canvas = document.createElement("canvas");
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const context = canvas.getContext("2d");
-  if (!context) {
-    return source.toDataURL("image/png");
-  }
-  context.translate(canvas.width, 0);
-  context.scale(-1, 1);
-  context.drawImage(source, 0, 0);
-  return canvas.toDataURL("image/png");
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width;
+    canvas.height = source.height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return source;
+    }
+    context.translate(canvas.width, 0);
+    context.scale(-1, 1);
+    context.drawImage(source, 0, 0);
+    return canvas;
+  });
+}
+
+function captureArtwork(pixelRatio: number): string {
+  return captureArtworkCanvas(pixelRatio, { hideGuides: true }).toDataURL("image/png");
 }
 
 export function exportArtworkPng(filename: string): string {

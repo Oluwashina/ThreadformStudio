@@ -9,6 +9,7 @@ import {
   Rect,
   Shape,
   Stage,
+  Text,
   Transformer,
 } from "react-konva";
 import Konva from "konva";
@@ -18,18 +19,43 @@ import { artboardView } from "@/lib/canvas/artboard-view";
 import { brushForTool } from "@/lib/canvas/brushes";
 import { colorDropFill } from "@/lib/canvas/color-drop";
 import { maskBlobToLayer, renderLayerMask } from "@/lib/canvas/layer-mask";
+import {
+  horizonLine,
+  nearestVanishingPoint,
+  perspectiveRays,
+  snapLineToPerspective,
+  snapStrokeToPerspective,
+} from "@/lib/canvas/perspective";
 import { recognizeQuickShape, type QuickShape } from "@/lib/canvas/quick-shape";
 import { canvasToPngBlob, clipCanvasToMask, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { registerStage } from "@/lib/canvas/stage-registry";
 import { drawVariableStroke, konvaRawContext, smoothStroke } from "@/lib/canvas/stroke-path";
+import { mirroredFillPoints, mirroredPoints, mirroredShapes } from "@/lib/canvas/symmetry";
 import { rgbToHex } from "@/lib/color";
 import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
-import type { ShapeObject, StrokeObject, StrokePoint, StrokeTool } from "@/types/studio";
+import type { ShapeObject, StrokeObject, StrokePoint, StrokeTool, TextObject } from "@/types/studio";
 
 const TAP_MAX_MS = 320;
 const TAP_MAX_MOVE = 14;
+
+function measureTextBox(text: string, fontSize: number, fontFamily: string): { width: number; height: number } {
+  const lines = text.split("\n");
+  let width = Math.max(180, fontSize * 6);
+  if (typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (context) {
+      context.font = `${fontSize}px ${fontFamily}`;
+      width = Math.max(width, ...lines.map((line) => context.measureText(line || " ").width + 16));
+    }
+  }
+  return {
+    width,
+    height: Math.max(fontSize * 1.6, lines.length * fontSize * 1.3),
+  };
+}
 
 function pointerPressure(event: PointerEvent, speed = 0): number {
   if (event.pointerType === "mouse") {
@@ -40,7 +66,45 @@ function pointerPressure(event: PointerEvent, speed = 0): number {
 }
 
 function isStrokeTool(tool: string): tool is StrokeTool {
-  return tool === "pencil" || tool === "brush" || tool === "pen" || tool === "wash" || tool === "eraser" || tool === "line";
+  return (
+    tool === "pencil" ||
+    tool === "brush" ||
+    tool === "pen" ||
+    tool === "liner" ||
+    tool === "charcoal" ||
+    tool === "wash" ||
+    tool === "eraser" ||
+    tool === "line"
+  );
+}
+
+function drawStrokeSet(
+  ctx: CanvasRenderingContext2D,
+  points: StrokePoint[],
+  strokeWidth: number,
+  color: string,
+  opacity: number,
+  tool: string,
+  alphaLocked: boolean,
+) {
+  const store = useEditorStore.getState();
+  const documentState = store.document;
+  const sets = [points];
+  if (documentState) {
+    sets.push(...mirroredPoints(points, store.symmetry, documentState.width, documentState.height));
+  }
+  for (const next of sets) {
+    drawVariableStroke(
+      ctx,
+      next,
+      strokeWidth,
+      tool === "eraser" ? "#000000" : color,
+      tool === "eraser" ? 1 : opacity,
+      tool === "eraser" ? "destination-out" : "source-over",
+      tool === "eraser" ? "marker" : brushForTool(tool),
+      alphaLocked,
+    );
+  }
 }
 
 function activeLayerAlphaLocked(): boolean {
@@ -116,6 +180,7 @@ export function CanvasStage() {
   const selectedNodeRef = useRef<Konva.Node | null>(null);
   const liveStrokeRef = useRef<Konva.Shape | null>(null);
   const liveShapeRef = useRef<Konva.Rect | Konva.Ellipse | Konva.Line | null>(null);
+  const liveMirrorShapesRef = useRef<Konva.Node[]>([]);
   const drawingRef = useRef(false);
   const rawPointsRef = useRef<StrokePoint[]>([]);
   const pointsRef = useRef<StrokePoint[]>([]);
@@ -143,6 +208,8 @@ export function CanvasStage() {
     pinching: boolean;
   } | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
+  const vanishingDragRef = useRef<number | null>(null);
+  const horizonDragRef = useRef(false);
 
   const documentState = useEditorStore((state) => state.document);
   const assets = useEditorStore((state) => state.assets);
@@ -155,10 +222,18 @@ export function CanvasStage() {
   const zoom = useEditorStore((state) => state.zoom);
   const pan = useEditorStore((state) => state.pan);
   const canvasFlipped = useEditorStore((state) => state.canvasFlipped);
+  const symmetry = useEditorStore((state) => state.symmetry);
   const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
+  const editingTextId = useEditorStore((state) => state.editingTextId);
+  const textSize = useEditorStore((state) => state.textSize);
+  const textFont = useEditorStore((state) => state.textFont);
+  const textAlign = useEditorStore((state) => state.textAlign);
   const spacePanning = useEditorStore((state) => state.spacePanning);
   const addStroke = useEditorStore((state) => state.addStroke);
   const addShape = useEditorStore((state) => state.addShape);
+  const addText = useEditorStore((state) => state.addText);
+  const setEditingTextId = useEditorStore((state) => state.setEditingTextId);
+  const setPerspective = useEditorStore((state) => state.setPerspective);
   const replaceLayerObjects = useEditorStore((state) => state.replaceLayerObjects);
   const setNotice = useEditorStore((state) => state.setNotice);
   const updateObject = useEditorStore((state) => state.updateObject);
@@ -287,7 +362,11 @@ export function CanvasStage() {
       pointsRef.current = rawPointsRef.current;
       return;
     }
-    pointsRef.current = smoothStroke(rawPointsRef.current, streamline, pressureSmoothing);
+    const smoothed = smoothStroke(rawPointsRef.current, streamline, pressureSmoothing);
+    const documentState = useEditorStore.getState().document;
+    pointsRef.current = documentState
+      ? snapStrokeToPerspective(smoothed, documentState.perspective)
+      : smoothed;
   };
 
   const clearHoldTimer = () => {
@@ -308,7 +387,16 @@ export function CanvasStage() {
       if (!shape) {
         return;
       }
-      quickShapeRef.current = shape;
+      if (shape.kind === "line") {
+        const [start, end] = snapLineToPerspective(
+          { x: shape.x1, y: shape.y1, pressure: 1 },
+          { x: shape.x2, y: shape.y2, pressure: 1 },
+          useEditorStore.getState().document?.perspective,
+        );
+        quickShapeRef.current = { kind: "line", x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+      } else {
+        quickShapeRef.current = shape;
+      }
       liveStrokeRef.current?.getLayer()?.batchDraw();
       setNotice(
         shape.kind === "line" ? "QuickShape · Line" : shape.kind === "rect" ? "QuickShape · Rectangle" : "QuickShape · Ellipse",
@@ -329,6 +417,12 @@ export function CanvasStage() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
     smudgeAlongStroke(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
+    const store = useEditorStore.getState();
+    if (store.document) {
+      for (const mirrored of mirroredPoints(pointsRef.current, store.symmetry, store.document.width, store.document.height)) {
+        smudgeAlongStroke(canvas, mirrored, Math.max(6, strokeWidth * 1.4), opacity);
+      }
+    }
     if (activeLayerAlphaLocked()) {
       clipCanvasToMask(canvas, base);
     }
@@ -343,6 +437,10 @@ export function CanvasStage() {
     liveStrokeRef.current = null;
     liveShapeRef.current?.destroy();
     liveShapeRef.current = null;
+    for (const node of liveMirrorShapesRef.current) {
+      node.destroy();
+    }
+    liveMirrorShapesRef.current = [];
     shapeStartRef.current = null;
     rawPointsRef.current = [];
     pointsRef.current = [];
@@ -399,6 +497,9 @@ export function CanvasStage() {
           }
           commitContext.drawImage(source, 0, 0);
           smudgeAlongStroke(commit, strokePoints, radius, strength);
+          for (const mirrored of mirroredPoints(strokePoints, useEditorStore.getState().symmetry, documentNow.width, documentNow.height)) {
+            smudgeAlongStroke(commit, mirrored, radius, strength);
+          }
           if (alphaLocked) {
             clipCanvasToMask(commit, source);
           }
@@ -499,6 +600,10 @@ export function CanvasStage() {
       const start = shapeStartRef.current;
       node.destroy();
       liveShapeRef.current = null;
+      for (const mirror of liveMirrorShapesRef.current) {
+        mirror.destroy();
+      }
+      liveMirrorShapesRef.current = [];
       shapeStartRef.current = null;
       const currentTool = useEditorStore.getState().tool;
       if (currentTool === "rect" && node instanceof Konva.Rect) {
@@ -621,6 +726,36 @@ export function CanvasStage() {
       return;
     }
 
+    const perspective = useEditorStore.getState().document?.perspective;
+    if (perspective && perspective.mode !== "off" && perspective.visible && !perspective.locked && !spacePanning) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      if (hit) {
+        const index = nearestVanishingPoint(perspective, hit.x, hit.y, 22 / Math.max(zoom, 0.08));
+        if (index >= 0) {
+          event.preventDefault();
+          vanishingDragRef.current = index;
+          activePointerRef.current = event.pointerId;
+          try {
+            container.setPointerCapture(event.pointerId);
+          } catch {
+            // Some browsers reject capture for unsupported pointer types.
+          }
+          return;
+        }
+        if (tool === "select" && Math.abs(hit.y - perspective.horizonY) <= 16 / Math.max(zoom, 0.08)) {
+          event.preventDefault();
+          horizonDragRef.current = true;
+          activePointerRef.current = event.pointerId;
+          try {
+            container.setPointerCapture(event.pointerId);
+          } catch {
+            // Some browsers reject capture for unsupported pointer types.
+          }
+          return;
+        }
+      }
+    }
+
     if (tool === "select" && !spacePanning && event.button !== 1) {
       return;
     }
@@ -657,7 +792,11 @@ export function CanvasStage() {
         if (!store.document || !store.project) {
           return;
         }
-        const result = await colorDropFill(store.document, point.x, point.y, store.color, store.opacity);
+        const fillPoints = [
+          { x: point.x, y: point.y },
+          ...mirroredFillPoints(point.x, point.y, store.symmetry, store.document.width, store.document.height),
+        ];
+        const result = await colorDropFill(store.document, fillPoints[0].x, fillPoints[0].y, store.color, store.opacity);
         if ("error" in result) {
           store.setNotice(result.error);
           return;
@@ -720,6 +859,46 @@ export function CanvasStage() {
           },
           target.id,
         );
+        for (const extra of fillPoints.slice(1)) {
+          const latest = useEditorStore.getState();
+          if (!latest.document || !latest.project) {
+            break;
+          }
+          const mirrored = await colorDropFill(latest.document, extra.x, extra.y, latest.color, latest.opacity);
+          if ("error" in mirrored) {
+            continue;
+          }
+          const mirroredAsset = await getPersistence().saveAsset(
+            {
+              id: createId(),
+              projectId: latest.project.id,
+              name: "ColorDrop",
+              mimeType: "image/png",
+              width: mirrored.width,
+              height: mirrored.height,
+              src: "",
+              createdAt: nowIso(),
+            },
+            mirrored.blob,
+          );
+          latest.upsertAsset(mirroredAsset);
+          latest.addImage(
+            {
+              id: createId(),
+              type: "image",
+              assetId: mirroredAsset.id,
+              kind: "fill",
+              x: mirrored.x,
+              y: mirrored.y,
+              width: mirrored.width,
+              height: mirrored.height,
+              rotation: 0,
+              opacity: 1,
+              locked: false,
+            },
+            target.id,
+          );
+        }
         store.setNotice(null);
       })();
       return;
@@ -742,6 +921,41 @@ export function CanvasStage() {
     }
 
     if (currentTool === "select") {
+      return;
+    }
+
+    if (currentTool === "text") {
+      const store = useEditorStore.getState();
+      const layer = store.document?.layers.find((item) => item.id === store.activeLayerId);
+      if (!layer || layer.locked || !layer.visible) {
+        store.setNotice("Unlock a layer before adding text.");
+        return;
+      }
+      const existing = [...layer.objects].reverse().find((object) => {
+        if (object.type !== "text") {
+          return false;
+        }
+        return point.x >= object.x && point.x <= object.x + object.width && point.y >= object.y && point.y <= object.y + object.height;
+      });
+      if (existing && existing.type === "text") {
+        store.setSelectedObjectId(existing.id);
+        store.setEditingTextId(existing.id);
+        store.setTool("select");
+        return;
+      }
+      addText({
+        id: createId(),
+        type: "text",
+        text: "Text",
+        x: point.x,
+        y: point.y,
+        ...measureTextBox("Text", textSize, textFont),
+        fontSize: textSize,
+        fontFamily: textFont,
+        align: textAlign,
+        color,
+        opacity,
+      });
       return;
     }
 
@@ -815,18 +1029,64 @@ export function CanvasStage() {
           const alphaLocked = activeLayerAlphaLocked();
           if (quickShapeRef.current) {
             drawQuickShape(raw, quickShapeRef.current, color, strokeWidth, opacity, alphaLocked);
+            const documentState = useEditorStore.getState().document;
+            if (documentState) {
+              for (const mirrored of mirroredPoints(
+                [
+                  {
+                    x: quickShapeRef.current.kind === "line" ? quickShapeRef.current.x1 : quickShapeRef.current.x,
+                    y: quickShapeRef.current.kind === "line" ? quickShapeRef.current.y1 : quickShapeRef.current.y,
+                    pressure: 1,
+                  },
+                  {
+                    x:
+                      quickShapeRef.current.kind === "line"
+                        ? quickShapeRef.current.x2
+                        : quickShapeRef.current.x + quickShapeRef.current.width,
+                    y:
+                      quickShapeRef.current.kind === "line"
+                        ? quickShapeRef.current.y2
+                        : quickShapeRef.current.y + quickShapeRef.current.height,
+                    pressure: 1,
+                  },
+                ],
+                useEditorStore.getState().symmetry,
+                documentState.width,
+                documentState.height,
+              )) {
+                const shape = quickShapeRef.current;
+                if (shape.kind === "line") {
+                  drawQuickShape(
+                    raw,
+                    { kind: "line", x1: mirrored[0].x, y1: mirrored[0].y, x2: mirrored[1].x, y2: mirrored[1].y },
+                    color,
+                    strokeWidth,
+                    opacity,
+                    alphaLocked,
+                  );
+                } else {
+                  const x = Math.min(mirrored[0].x, mirrored[1].x);
+                  const y = Math.min(mirrored[0].y, mirrored[1].y);
+                  drawQuickShape(
+                    raw,
+                    {
+                      kind: shape.kind,
+                      x,
+                      y,
+                      width: Math.abs(mirrored[1].x - mirrored[0].x),
+                      height: Math.abs(mirrored[1].y - mirrored[0].y),
+                    },
+                    color,
+                    strokeWidth,
+                    opacity,
+                    alphaLocked,
+                  );
+                }
+              }
+            }
             return;
           }
-          drawVariableStroke(
-            raw,
-            pointsRef.current,
-            strokeWidth,
-            currentTool === "eraser" ? "#000000" : color,
-            currentTool === "eraser" ? 1 : opacity,
-            currentTool === "eraser" ? "destination-out" : "source-over",
-            currentTool === "eraser" ? "marker" : brushForTool(currentTool),
-            alphaLocked,
-          );
+          drawStrokeSet(raw, pointsRef.current, strokeWidth, color, opacity, currentTool, alphaLocked);
         },
       });
       content.add(stroke);
@@ -954,6 +1214,33 @@ export function CanvasStage() {
       return;
     }
 
+    if (vanishingDragRef.current !== null) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      const documentNow = useEditorStore.getState().document;
+      if (hit && documentNow?.perspective) {
+        const vanishingPoints = documentNow.perspective.vanishingPoints.map((point, index) =>
+          index === vanishingDragRef.current ? { x: hit.x, y: hit.y } : point,
+        );
+        const horizonY =
+          documentNow.perspective.mode === "3" ? documentNow.perspective.horizonY : hit.y;
+        setPerspective({ vanishingPoints, horizonY }, false);
+      }
+      return;
+    }
+
+    if (horizonDragRef.current) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      const documentNow = useEditorStore.getState().document;
+      if (hit && documentNow?.perspective) {
+        const horizonY = hit.y;
+        const vanishingPoints = documentNow.perspective.vanishingPoints.map((point, index) =>
+          documentNow.perspective?.mode === "3" && index === 2 ? point : { ...point, y: horizonY },
+        );
+        setPerspective({ vanishingPoints, horizonY }, false);
+      }
+      return;
+    }
+
     if (!drawingRef.current) {
       return;
     }
@@ -1013,7 +1300,94 @@ export function CanvasStage() {
             radiusY: Math.abs(height) / 2,
           });
         } else {
-          liveShapeRef.current.points([start.x, start.y, point.x, point.y]);
+          const [snappedStart, snappedEnd] = snapLineToPerspective(
+            { x: start.x, y: start.y, pressure: 1 },
+            point,
+            useEditorStore.getState().document?.perspective,
+          );
+          liveShapeRef.current.points([snappedStart.x, snappedStart.y, snappedEnd.x, snappedEnd.y]);
+        }
+        const content = liveShapeRef.current.getParent();
+        const documentState = useEditorStore.getState().document;
+        const store = useEditorStore.getState();
+        for (const mirror of liveMirrorShapesRef.current) {
+          mirror.destroy();
+        }
+        liveMirrorShapesRef.current = [];
+        if (content && documentState && store.symmetry !== "off") {
+          const live = liveShapeRef.current;
+          const currentTool = store.tool;
+          const shape: ShapeObject = {
+            id: "live",
+            type: "shape",
+            shape: currentTool === "ellipse" ? "ellipse" : currentTool === "line" ? "line" : "rect",
+            color,
+            strokeWidth,
+            opacity,
+            x:
+              live instanceof Konva.Ellipse
+                ? live.x() - live.radiusX()
+                : live instanceof Konva.Line
+                  ? live.points()[0]
+                  : live.x(),
+            y:
+              live instanceof Konva.Ellipse
+                ? live.y() - live.radiusY()
+                : live instanceof Konva.Line
+                  ? live.points()[1]
+                  : live.y(),
+            width:
+              live instanceof Konva.Ellipse
+                ? live.radiusX() * 2
+                : live instanceof Konva.Line
+                  ? live.points()[2] - live.points()[0]
+                  : live.width(),
+            height:
+              live instanceof Konva.Ellipse
+                ? live.radiusY() * 2
+                : live instanceof Konva.Line
+                  ? live.points()[3] - live.points()[1]
+                  : live.height(),
+          };
+          for (const mirrored of mirroredShapes(shape, store.symmetry, documentState.width, documentState.height)) {
+            if (mirrored.shape === "rect") {
+              const preview = new Konva.Rect({
+                x: mirrored.x,
+                y: mirrored.y,
+                width: mirrored.width,
+                height: mirrored.height,
+                stroke: color,
+                strokeWidth,
+                opacity,
+                listening: false,
+              });
+              content.add(preview);
+              liveMirrorShapesRef.current.push(preview);
+            } else if (mirrored.shape === "ellipse") {
+              const preview = new Konva.Ellipse({
+                x: mirrored.x + mirrored.width / 2,
+                y: mirrored.y + mirrored.height / 2,
+                radiusX: Math.abs(mirrored.width) / 2,
+                radiusY: Math.abs(mirrored.height) / 2,
+                stroke: color,
+                strokeWidth,
+                opacity,
+                listening: false,
+              });
+              content.add(preview);
+              liveMirrorShapesRef.current.push(preview);
+            } else {
+              const preview = new Konva.Line({
+                points: [mirrored.x, mirrored.y, mirrored.x + mirrored.width, mirrored.y + mirrored.height],
+                stroke: color,
+                strokeWidth,
+                opacity,
+                listening: false,
+              });
+              content.add(preview);
+              liveMirrorShapesRef.current.push(preview);
+            }
+          }
         }
         liveShapeRef.current.getLayer()?.batchDraw();
       }
@@ -1037,6 +1411,15 @@ export function CanvasStage() {
       return;
     }
     activePointerRef.current = null;
+    if (vanishingDragRef.current !== null || horizonDragRef.current) {
+      vanishingDragRef.current = null;
+      horizonDragRef.current = false;
+      const documentNow = useEditorStore.getState().document;
+      if (documentNow?.perspective) {
+        setPerspective(documentNow.perspective, true);
+      }
+      return;
+    }
     finishStroke();
   };
 
@@ -1052,6 +1435,9 @@ export function CanvasStage() {
     }
     if (tool === "fill") {
       return "cell";
+    }
+    if (tool === "text") {
+      return "text";
     }
     return "crosshair";
   }, [spacePanning, tool]);
@@ -1106,6 +1492,66 @@ export function CanvasStage() {
                 opacity={0.35}
               />
             )}
+            {symmetry === "vertical" || symmetry === "quad" ? (
+              <Line
+                name="studio-guide"
+                points={[documentState.width / 2, 0, documentState.width / 2, documentState.height]}
+                stroke="#8a8178"
+                strokeWidth={1}
+                dash={[8, 8]}
+                listening={false}
+              />
+            ) : null}
+            {symmetry === "horizontal" || symmetry === "quad" ? (
+              <Line
+                name="studio-guide"
+                points={[0, documentState.height / 2, documentState.width, documentState.height / 2]}
+                stroke="#8a8178"
+                strokeWidth={1}
+                dash={[8, 8]}
+                listening={false}
+              />
+            ) : null}
+            {documentState.perspective && documentState.perspective.mode !== "off" && documentState.perspective.visible
+              ? perspectiveRays(documentState.perspective, documentState.width, documentState.height).map((points, index) => (
+                  <Line
+                    key={`perspective-${index}`}
+                    name="studio-guide"
+                    points={points}
+                    stroke="#8a8178"
+                    strokeWidth={1}
+                    opacity={0.55}
+                    listening={false}
+                  />
+                ))
+              : null}
+            {documentState.perspective && horizonLine(documentState.perspective, documentState.width) ? (
+              <Line
+                name="studio-guide"
+                points={horizonLine(documentState.perspective, documentState.width) ?? []}
+                stroke="#1c1917"
+                strokeWidth={1.5}
+                dash={[10, 6]}
+                opacity={0.7}
+                listening={false}
+              />
+            ) : null}
+            {documentState.perspective && documentState.perspective.mode !== "off" && documentState.perspective.visible
+              ? documentState.perspective.vanishingPoints.map((point, index) => (
+                  <Rect
+                    key={`vp-${index}`}
+                    name="studio-guide"
+                    x={point.x - 8}
+                    y={point.y - 8}
+                    width={16}
+                    height={16}
+                    fill="#1c1917"
+                    stroke="#fbf7f1"
+                    strokeWidth={2}
+                    listening={false}
+                  />
+                ))
+              : null}
           </Group>
         </Layer>
         {documentState.layers.map((layer, index) =>
@@ -1135,6 +1581,28 @@ export function CanvasStage() {
                         object={object}
                         listening={tool === "select" && !layer.locked}
                         onSelect={() => setSelectedObjectId(object.id)}
+                        onChange={(patch) => updateObject(object.id, patch)}
+                        nodeRef={(node) => {
+                          if (selectedObjectId === object.id) {
+                            selectedNodeRef.current = node;
+                          }
+                        }}
+                      />
+                    );
+                  }
+
+                  if (object.type === "text") {
+                    return (
+                      <TextNode
+                        key={object.id}
+                        object={object}
+                        listening={tool === "select" && !layer.locked}
+                        hidden={editingTextId === object.id}
+                        onSelect={() => setSelectedObjectId(object.id)}
+                        onEdit={() => {
+                          setSelectedObjectId(object.id);
+                          setEditingTextId(object.id);
+                        }}
                         onChange={(patch) => updateObject(object.id, patch)}
                         nodeRef={(node) => {
                           if (selectedObjectId === object.id) {
@@ -1202,6 +1670,54 @@ export function CanvasStage() {
         </Layer>
       </Stage>
       ) : null}
+      {documentState && editingTextId
+        ? (() => {
+            const editing = documentState.layers
+              .flatMap((layer) => layer.objects)
+              .find((object): object is TextObject => object.type === "text" && object.id === editingTextId);
+            if (!editing) {
+              return null;
+            }
+            const left = canvasFlipped
+              ? view.x - (editing.x + editing.width) * zoom
+              : view.x + editing.x * zoom;
+            const top = view.y + editing.y * zoom;
+            return (
+              <textarea
+                autoFocus
+                aria-label="Canvas text"
+                defaultValue={editing.text}
+                className="absolute z-20 resize-none border border-[#1c1917] bg-[#fbf7f1]/95 p-1 text-[#1c1917] outline-none"
+                style={{
+                  left,
+                  top,
+                  width: Math.max(80, editing.width * zoom),
+                  height: Math.max(36, editing.height * zoom),
+                  fontSize: editing.fontSize * zoom,
+                  fontFamily: editing.fontFamily,
+                  textAlign: editing.align,
+                  color: editing.color,
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                onBlur={(event) => {
+                  const next = event.currentTarget.value.trim() || "Text";
+                  const box = measureTextBox(next, editing.fontSize, editing.fontFamily);
+                  updateObject(editing.id, {
+                    text: next,
+                    width: Math.max(editing.width, box.width),
+                    height: Math.max(editing.height, box.height),
+                  });
+                  setEditingTextId(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            );
+          })()
+        : null}
     </div>
   );
 }
@@ -1415,7 +1931,67 @@ function ShapeNode({
           y: start.y,
           width: end.x - start.x,
           height: end.y - start.y,
-          rotation: 0,
+        rotation: 0,
+      });
+    }}
+  />
+  );
+}
+
+function TextNode({
+  object,
+  listening,
+  hidden,
+  onSelect,
+  onEdit,
+  onChange,
+  nodeRef,
+}: {
+  object: TextObject;
+  listening: boolean;
+  hidden: boolean;
+  onSelect: () => void;
+  onEdit: () => void;
+  onChange: (patch: Partial<TextObject>) => void;
+  nodeRef?: (node: Konva.Text | null) => void;
+}) {
+  return (
+    <Text
+      id={object.id}
+      text={object.text}
+      x={object.x}
+      y={object.y}
+      width={object.width}
+      height={object.height}
+      fontSize={object.fontSize}
+      fontFamily={object.fontFamily}
+      align={object.align}
+      fill={object.color}
+      opacity={hidden ? 0 : object.opacity}
+      rotation={object.rotation ?? 0}
+      draggable={listening}
+      listening={listening}
+      ref={nodeRef}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDblClick={onEdit}
+      onDblTap={onEdit}
+      onDragEnd={(event) => {
+        onChange({ x: event.target.x(), y: event.target.y() });
+      }}
+      onTransformEnd={(event) => {
+        const node = event.target;
+        const scaleX = node.scaleX();
+        const scaleY = node.scaleY();
+        node.scaleX(1);
+        node.scaleY(1);
+        onChange({
+          x: node.x(),
+          y: node.y(),
+          rotation: node.rotation(),
+          width: Math.max(40, object.width * scaleX),
+          height: Math.max(24, object.height * scaleY),
+          fontSize: Math.max(10, object.fontSize * ((Math.abs(scaleX) + Math.abs(scaleY)) / 2)),
         });
       }}
     />

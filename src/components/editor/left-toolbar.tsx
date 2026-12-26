@@ -6,14 +6,17 @@ import {
   Droplets,
   Eraser,
   Hand,
+  Highlighter,
   Minus,
   MousePointer2,
   Paintbrush,
   PaintBucket,
   PenLine,
   Pencil,
+  PenTool,
   Pipette,
   Square,
+  Type,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/stores/editor-store";
@@ -25,6 +28,8 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
   { id: "pencil", label: "Pencil", icon: Pencil },
   { id: "brush", label: "Marker", icon: Paintbrush },
   { id: "pen", label: "Ink", icon: PenLine },
+  { id: "liner", label: "Liner", icon: PenTool },
+  { id: "charcoal", label: "Charcoal", icon: Highlighter },
   { id: "wash", label: "Wash", icon: Droplets },
   { id: "smudge", label: "Smudge", icon: Blend },
   { id: "eraser", label: "Eraser", icon: Eraser },
@@ -33,6 +38,7 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
   { id: "ellipse", label: "Ellipse", icon: Circle },
   { id: "eyedropper", label: "Eyedropper", icon: Pipette },
   { id: "fill", label: "ColorDrop", icon: PaintBucket },
+  { id: "text", label: "Text", icon: Type },
 ];
 
 export function LeftToolbar({ orientation = "vertical" }: { orientation?: "vertical" | "horizontal" }) {

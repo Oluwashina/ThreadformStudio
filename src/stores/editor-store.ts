@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import { cloneDocument, createLayer } from "@/lib/canvas/defaults";
+import { defaultVanishingPoints, normalizePerspective } from "@/lib/canvas/perspective";
+import { mirroredShapes, mirroredStrokes, type SymmetryMode } from "@/lib/canvas/symmetry";
+import { normalizeHex } from "@/lib/color";
 import { createId, nowIso } from "@/lib/ids";
 import type {
   AssetRecord,
@@ -11,10 +14,14 @@ import type {
   Layer,
   LayerKind,
   Palette,
+  PerspectiveGuide,
+  PerspectiveMode,
   Project,
   SaveStatus,
   ShapeObject,
   StrokeObject,
+  TextAlign,
+  TextObject,
 } from "@/types/studio";
 
 const HISTORY_LIMIT = 50;
@@ -36,6 +43,13 @@ interface EditorState {
   zoom: number;
   pan: { x: number; y: number };
   canvasFlipped: boolean;
+  symmetry: SymmetryMode;
+  recentColors: string[];
+  layerClipboard: CanvasObject[] | null;
+  textSize: number;
+  textFont: string;
+  textAlign: TextAlign;
+  editingTextId: string | null;
   selectedObjectId: string | null;
   activeLayerId: string | null;
   history: CanvasDocument[];
@@ -62,6 +76,13 @@ interface EditorState {
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
   toggleCanvasFlip: () => void;
+  setSymmetry: (symmetry: SymmetryMode) => void;
+  setTextSize: (textSize: number) => void;
+  setTextFont: (textFont: string) => void;
+  setTextAlign: (textAlign: TextAlign) => void;
+  setEditingTextId: (editingTextId: string | null) => void;
+  setPerspective: (patch: Partial<PerspectiveGuide>, commit?: boolean) => void;
+  setPerspectiveMode: (mode: PerspectiveMode) => void;
   setSelectedObjectId: (id: string | null) => void;
   setActiveLayerId: (id: string) => void;
   setSaveStatus: (status: SaveStatus) => void;
@@ -75,6 +96,7 @@ interface EditorState {
   commitDocument: (document: CanvasDocument) => void;
   addStroke: (stroke: StrokeObject) => void;
   addShape: (shape: ShapeObject) => void;
+  addText: (text: TextObject) => void;
   addImage: (image: ImageObject, layerId?: string) => void;
   updateObject: (objectId: string, patch: Partial<CanvasObject>) => void;
   deleteSelected: () => void;
@@ -89,6 +111,11 @@ interface EditorState {
   replaceLayerObjects: (layerId: string, objects: CanvasObject[]) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
   reorderLayer: (layerId: string, direction: "up" | "down") => void;
+  duplicateLayer: (layerId: string) => void;
+  mergeLayerDown: (layerId: string) => void;
+  clearLayer: (layerId: string) => void;
+  copyLayer: (layerId: string) => void;
+  pasteLayer: () => void;
   setBackground: (background: string) => void;
   upsertAsset: (asset: AssetRecord) => void;
   setPalettes: (palettes: Palette[]) => void;
@@ -110,6 +137,7 @@ function normalizeDocument(document: CanvasDocument): CanvasDocument {
     alphaLocked: Boolean(layer.alphaLocked),
     blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
   }));
+  next.perspective = normalizePerspective(next.perspective, next.width, next.height);
   return next;
 }
 
@@ -142,6 +170,13 @@ const initialState = {
   zoom: 1,
   pan: { x: 0, y: 0 },
   canvasFlipped: false,
+  symmetry: "off" as SymmetryMode,
+  recentColors: ["#1c1917"] as string[],
+  layerClipboard: null as CanvasObject[] | null,
+  textSize: 36,
+  textFont: "Cormorant Garamond, Georgia, serif",
+  textAlign: "left" as TextAlign,
+  editingTextId: null as string | null,
   selectedObjectId: null as string | null,
   activeLayerId: null as string | null,
   history: [] as CanvasDocument[],
@@ -175,13 +210,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       zoom: 1,
       pan: { x: 0, y: 0 },
       canvasFlipped: false,
+      symmetry: "off",
+      editingTextId: null,
     });
   },
 
   reset: () => set({ ...initialState }),
 
   setTool: (tool) => set({ tool, selectedObjectId: tool === "select" ? get().selectedObjectId : null }),
-  setColor: (color) => set({ color }),
+  setColor: (color) => {
+    const next = normalizeHex(color) ?? color;
+    const recentColors = [next, ...get().recentColors.filter((item) => item !== next)].slice(0, 12);
+    const { document, selectedObjectId } = get();
+    if (document && selectedObjectId) {
+      const layer = findObjectLayer(document, selectedObjectId);
+      const selected = layer?.objects.find((object) => object.id === selectedObjectId);
+      if (selected?.type === "text" && selected.color !== next && !layer?.locked) {
+        get().updateObject(selected.id, { color: next });
+      }
+    }
+    set({ color: next, recentColors });
+  },
   setStrokeWidth: (strokeWidth) => set({ strokeWidth }),
   setOpacity: (opacity) => set({ opacity }),
   setStreamline: (streamline) => set({ streamline }),
@@ -190,6 +239,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setZoom: (zoom) => set({ zoom }),
   setPan: (pan) => set({ pan }),
   toggleCanvasFlip: () => set({ canvasFlipped: !get().canvasFlipped }),
+  setSymmetry: (symmetry) => set({ symmetry }),
+  setTextSize: (textSize) => set({ textSize }),
+  setTextFont: (textFont) => set({ textFont }),
+  setTextAlign: (textAlign) => set({ textAlign }),
+  setEditingTextId: (editingTextId) => set({ editingTextId }),
+  setPerspective: (patch, commit = true) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    next.perspective = normalizePerspective({ ...normalizePerspective(document.perspective, document.width, document.height), ...patch }, document.width, document.height);
+    if (commit) {
+      get().commitDocument(next);
+      return;
+    }
+    set({ document: next, saveStatus: "unsaved" });
+  },
+  setPerspectiveMode: (mode) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const current = normalizePerspective(document.perspective, document.width, document.height);
+    get().setPerspective({
+      mode,
+      visible: mode !== "off",
+      vanishingPoints: mode === "off" ? current.vanishingPoints : defaultVanishingPoints(mode, document.width, document.height),
+      horizonY: Math.round(document.height * 0.42),
+    });
+  },
   setSelectedObjectId: (selectedObjectId) => set({ selectedObjectId }),
   setActiveLayerId: (activeLayerId) => set({ activeLayerId }),
   setSaveStatus: (saveStatus) => set({ saveStatus }),
@@ -220,7 +300,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer || layer.locked) {
       return;
     }
-    layer.objects.push({ ...stroke, alphaLocked: Boolean(layer.alphaLocked) });
+    const stamped = { ...stroke, alphaLocked: Boolean(layer.alphaLocked) };
+    layer.objects.push(stamped);
+    for (const mirrored of mirroredStrokes(stamped, get().symmetry, next.width, next.height)) {
+      layer.objects.push({ ...mirrored, alphaLocked: Boolean(layer.alphaLocked) });
+    }
     get().commitDocument(next);
   },
 
@@ -234,8 +318,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer || layer.locked) {
       return;
     }
-    layer.objects.push({ ...shape, rotation: shape.rotation ?? 0, alphaLocked: Boolean(layer.alphaLocked) });
+    const stamped = { ...shape, rotation: shape.rotation ?? 0, alphaLocked: Boolean(layer.alphaLocked) };
+    layer.objects.push(stamped);
+    for (const mirrored of mirroredShapes(stamped, get().symmetry, next.width, next.height)) {
+      layer.objects.push({ ...mirrored, alphaLocked: Boolean(layer.alphaLocked) });
+    }
     get().commitDocument(next);
+  },
+
+  addText: (text) => {
+    const { document, activeLayerId } = get();
+    if (!document || !activeLayerId) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === activeLayerId);
+    if (!layer || layer.locked) {
+      return;
+    }
+    layer.objects.push({ ...text, rotation: text.rotation ?? 0 });
+    get().commitDocument(next);
+    set({ selectedObjectId: text.id, editingTextId: text.id, tool: "select" });
   },
 
   addImage: (image, layerId) => {
@@ -307,7 +410,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     layer.objects = layer.objects.filter((object) => object.id !== selectedObjectId);
     get().commitDocument(next);
-    set({ selectedObjectId: null });
+    set({ selectedObjectId: null, editingTextId: null });
   },
 
   addLayer: (kind = "drawing") => {
@@ -459,6 +562,91 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const [layer] = next.layers.splice(index, 1);
     next.layers.splice(target, 0, layer);
     get().commitDocument(next);
+  },
+
+  duplicateLayer: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const index = next.layers.findIndex((layer) => layer.id === layerId);
+    if (index < 0) {
+      return;
+    }
+    const source = next.layers[index];
+    const copy: Layer = {
+      ...structuredClone(source),
+      id: createId(),
+      name: `${source.name} copy`,
+      locked: false,
+      objects: source.objects.map((object) => ({ ...structuredClone(object), id: createId() })),
+    };
+    next.layers.splice(index + 1, 0, copy);
+    get().commitDocument(next);
+    set({ activeLayerId: copy.id, selectedObjectId: null });
+  },
+
+  mergeLayerDown: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const index = document.layers.findIndex((layer) => layer.id === layerId);
+    if (index <= 0) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const current = next.layers[index];
+    const below = next.layers[index - 1];
+    if (current.locked || below.locked) {
+      return;
+    }
+    below.objects = [...below.objects, ...current.objects];
+    next.layers.splice(index, 1);
+    get().commitDocument(next);
+    set({ activeLayerId: below.id, selectedObjectId: null });
+  },
+
+  clearLayer: (layerId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer || layer.locked) {
+      return;
+    }
+    layer.objects = [];
+    get().commitDocument(next);
+    set({ selectedObjectId: null });
+  },
+
+  copyLayer: (layerId) => {
+    const layer = get().document?.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    set({
+      layerClipboard: layer.objects.map((object) => structuredClone(object)),
+      notice: "Layer copied",
+    });
+  },
+
+  pasteLayer: () => {
+    const { document, activeLayerId, layerClipboard } = get();
+    if (!document || !activeLayerId || !layerClipboard) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === activeLayerId);
+    if (!layer || layer.locked) {
+      return;
+    }
+    layer.objects.push(...layerClipboard.map((object) => ({ ...structuredClone(object), id: createId() })));
+    get().commitDocument(next);
+    set({ notice: "Layer pasted" });
   },
 
   setBackground: (background) => {

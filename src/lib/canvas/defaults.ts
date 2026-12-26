@@ -1,3 +1,4 @@
+import { defaultPerspective } from "@/lib/canvas/perspective";
 import { createId } from "@/lib/ids";
 import type { CanvasDocument, Layer, LayerKind } from "@/types/studio";
 
@@ -42,6 +43,7 @@ export function createEmptyDocument(
     width,
     height,
     background: DEFAULT_BACKGROUND,
+    perspective: defaultPerspective(width, height),
     layers: [
       createLayer("reference", "References"),
       figure,

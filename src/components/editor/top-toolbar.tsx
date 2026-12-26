@@ -7,6 +7,7 @@ import {
   FlipHorizontal2,
   Layers3,
   PanelLeft,
+  FlipVertical2,
   Redo2,
   Undo2,
   ZoomIn,
@@ -19,7 +20,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { TimelapseDialog } from "@/components/editor/timelapse-dialog";
 import { exportArtworkPng } from "@/lib/canvas/export-artwork";
+import type { PerspectiveMode } from "@/types/studio";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
 
@@ -43,6 +46,12 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const setZoom = useEditorStore((state) => state.setZoom);
   const canvasFlipped = useEditorStore((state) => state.canvasFlipped);
   const toggleCanvasFlip = useEditorStore((state) => state.toggleCanvasFlip);
+  const symmetry = useEditorStore((state) => state.symmetry);
+  const setSymmetry = useEditorStore((state) => state.setSymmetry);
+  const documentState = useEditorStore((state) => state.document);
+  const setPerspectiveMode = useEditorStore((state) => state.setPerspectiveMode);
+  const setPerspective = useEditorStore((state) => state.setPerspective);
+  const perspectiveMode = documentState?.perspective?.mode ?? "off";
   const toggleLeft = useEditorStore((state) => state.toggleLeft);
   const toggleRight = useEditorStore((state) => state.toggleRight);
   const hydrate = useEditorStore((state) => state.hydrate);
@@ -83,6 +92,59 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
         >
           <FlipHorizontal2 />
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant={symmetry === "off" ? "ghost" : "default"}
+                size="icon-sm"
+                aria-label="Symmetry"
+                aria-pressed={symmetry !== "off"}
+              />
+            }
+          >
+            <FlipVertical2 />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={() => setSymmetry("off")}>Symmetry off</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSymmetry("vertical")}>Vertical symmetry</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSymmetry("horizontal")}>Horizontal symmetry</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSymmetry("quad")}>Quad symmetry</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant={perspectiveMode === "off" ? "ghost" : "default"}
+                size="sm"
+                aria-label="Perspective guides"
+              />
+            }
+          >
+            {perspectiveMode === "off" ? "Guides" : `${perspectiveMode}-pt`}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {(["off", "1", "2", "3"] as PerspectiveMode[]).map((mode) => (
+              <DropdownMenuItem key={mode} onClick={() => setPerspectiveMode(mode)}>
+                {mode === "off" ? "Perspective off" : `${mode}-point perspective`}
+              </DropdownMenuItem>
+            ))}
+            {perspectiveMode !== "off" ? (
+              <>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setPerspective({ visible: !(documentState?.perspective?.visible ?? true) })
+                  }
+                >
+                  {documentState?.perspective?.visible === false ? "Show guides" : "Hide guides"}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPerspectiveMode(perspectiveMode)}>Reset guides</DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <TimelapseDialog />
         {!compact ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>

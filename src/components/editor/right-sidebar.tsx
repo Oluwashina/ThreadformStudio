@@ -1,5 +1,6 @@
 "use client";
 
+import { BrushLibrary } from "@/components/editor/brush-library";
 import { CroquisPanel } from "@/components/editor/croquis-panel";
 import { LayerPanel } from "@/components/editor/layer-panel";
 import { PalettePanel } from "@/components/editor/palette-panel";
@@ -18,8 +19,9 @@ import { useEditorStore } from "@/stores/editor-store";
 function SidebarPanels() {
   return (
     <Tabs defaultValue="layers" className="flex h-full flex-col gap-0">
-      <TabsList className="mx-3 mt-3 grid w-auto grid-cols-4">
+      <TabsList className="mx-3 mt-3 grid w-auto grid-cols-5">
         <TabsTrigger value="layers">Layers</TabsTrigger>
+        <TabsTrigger value="brushes">Brush</TabsTrigger>
         <TabsTrigger value="color">Color</TabsTrigger>
         <TabsTrigger value="refs">Refs</TabsTrigger>
         <TabsTrigger value="figure">Figure</TabsTrigger>
@@ -28,6 +30,9 @@ function SidebarPanels() {
         <TabsContent value="layers" className="space-y-6">
           <LayerPanel />
           <PropertiesPanel />
+        </TabsContent>
+        <TabsContent value="brushes">
+          <BrushLibrary />
         </TabsContent>
         <TabsContent value="color">
           <PalettePanel />

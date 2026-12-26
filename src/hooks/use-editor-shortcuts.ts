@@ -10,6 +10,7 @@ const TOOL_KEYS: Record<string, DrawingTool> = {
   b: "brush",
   p: "pencil",
   n: "pen",
+  c: "charcoal",
   w: "wash",
   s: "smudge",
   e: "eraser",
@@ -18,6 +19,7 @@ const TOOL_KEYS: Record<string, DrawingTool> = {
   o: "ellipse",
   i: "eyedropper",
   g: "fill",
+  t: "text",
 };
 
 export function useEditorShortcuts(): void {
@@ -58,6 +60,29 @@ export function useEditorShortcuts(): void {
 
       if (!meta && event.key.toLowerCase() === "f") {
         store.toggleCanvasFlip();
+      }
+
+      if (!meta && event.key.toLowerCase() === "m") {
+        const order = ["off", "vertical", "horizontal", "quad"] as const;
+        const index = order.indexOf(store.symmetry);
+        store.setSymmetry(order[(index + 1) % order.length]);
+      }
+
+      if ((meta && event.key.toLowerCase() === "d") || (meta && event.shiftKey && event.key.toLowerCase() === "d")) {
+        if (store.activeLayerId) {
+          event.preventDefault();
+          store.duplicateLayer(store.activeLayerId);
+        }
+      }
+
+      if (meta && event.key.toLowerCase() === "c" && store.activeLayerId) {
+        event.preventDefault();
+        store.copyLayer(store.activeLayerId);
+      }
+
+      if (meta && event.key.toLowerCase() === "v") {
+        event.preventDefault();
+        store.pasteLayer();
       }
 
       if (!meta && TOOL_KEYS[event.key.toLowerCase()]) {

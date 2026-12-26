@@ -1,6 +1,6 @@
 import { brushForTool } from "@/lib/canvas/brushes";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
-import type { AssetRecord, Layer, ShapeObject } from "@/types/studio";
+import type { AssetRecord, Layer, ShapeObject, TextObject } from "@/types/studio";
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -9,6 +9,23 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
     image.onerror = () => resolve(null);
     image.src = src;
   });
+}
+
+function drawText(ctx: CanvasRenderingContext2D, object: TextObject): void {
+  ctx.save();
+  ctx.globalAlpha = object.opacity;
+  ctx.fillStyle = object.color;
+  ctx.font = `${object.fontSize}px ${object.fontFamily}`;
+  ctx.textAlign = object.align;
+  ctx.textBaseline = "top";
+  ctx.translate(object.x + object.width / 2, object.y + object.height / 2);
+  ctx.rotate(((object.rotation ?? 0) * Math.PI) / 180);
+  const anchor = object.align === "center" ? 0 : object.align === "right" ? object.width / 2 : -object.width / 2;
+  const lines = object.text.split("\n");
+  lines.forEach((line, index) => {
+    ctx.fillText(line, anchor, -object.height / 2 + index * object.fontSize * 1.2, object.width);
+  });
+  ctx.restore();
 }
 
 function drawShape(ctx: CanvasRenderingContext2D, object: ShapeObject): void {
@@ -68,6 +85,11 @@ export async function renderLayerMask(
 
     if (object.type === "shape") {
       drawShape(ctx, object);
+      continue;
+    }
+
+    if (object.type === "text") {
+      drawText(ctx, object);
       continue;
     }
 

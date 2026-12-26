@@ -398,6 +398,7 @@ export const supabaseAdapter: PersistenceAdapter = {
       height: data.height,
       background: data.background,
       layers,
+      perspective: stored.perspective,
     };
   },
 

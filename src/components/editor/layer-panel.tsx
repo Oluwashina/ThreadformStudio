@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Eye, EyeOff, Layers2, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Eye, EyeOff, Layers2, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { LayerThumbnail } from "@/components/editor/layer-thumbnail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -9,6 +10,7 @@ import { useEditorStore } from "@/stores/editor-store";
 
 export function LayerPanel() {
   const documentState = useEditorStore((state) => state.document);
+  const assets = useEditorStore((state) => state.assets);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const setActiveLayerId = useEditorStore((state) => state.setActiveLayerId);
   const addLayer = useEditorStore((state) => state.addLayer);
@@ -21,6 +23,12 @@ export function LayerPanel() {
   const toggleLayerBlend = useEditorStore((state) => state.toggleLayerBlend);
   const setLayerOpacity = useEditorStore((state) => state.setLayerOpacity);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
+  const duplicateLayer = useEditorStore((state) => state.duplicateLayer);
+  const mergeLayerDown = useEditorStore((state) => state.mergeLayerDown);
+  const clearLayer = useEditorStore((state) => state.clearLayer);
+  const copyLayer = useEditorStore((state) => state.copyLayer);
+  const pasteLayer = useEditorStore((state) => state.pasteLayer);
+  const layerClipboard = useEditorStore((state) => state.layerClipboard);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   if (!documentState) {
@@ -45,51 +53,61 @@ export function LayerPanel() {
               key={layer.id}
               className={`border px-2 py-2 ${active ? "border-[#1c1917] bg-white" : "border-[#e4d9cc] bg-[#fbf7f1]"}`}
             >
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 text-left"
-                  onClick={() => setActiveLayerId(layer.id)}
-                  onDoubleClick={() => setEditingId(layer.id)}
-                >
-                  {editingId === layer.id ? (
-                    <Input
-                      autoFocus
-                      defaultValue={layer.name}
-                      onBlur={(event) => {
-                        renameLayer(layer.id, event.target.value.trim() || layer.name);
-                        setEditingId(null);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.currentTarget.blur();
-                        }
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <p className="truncate text-sm text-[#1c1917]">{layer.name}</p>
-                      <p className="text-[10px] tracking-[0.16em] text-[#8a8178] uppercase">{layer.kind}</p>
-                    </>
-                  )}
-                </button>
-                <Button variant="ghost" size="icon-xs" onClick={() => toggleLayerVisibility(layer.id)}>
-                  {layer.visible ? <Eye /> : <EyeOff />}
-                </Button>
-                <Button variant="ghost" size="icon-xs" onClick={() => toggleLayerLock(layer.id)}>
-                  {layer.locked ? <Lock /> : <LockOpen />}
-                </Button>
-                {documentState.layers[0]?.id !== layer.id ? (
-                  <Button
-                    variant={layer.clipped ? "default" : "ghost"}
-                    size="icon-xs"
-                    aria-label="Clip to layer below"
-                    title="Clip to layer below"
-                    onClick={() => toggleLayerClip(layer.id)}
+              <div className="flex items-start gap-2">
+                <LayerThumbnail
+                  layer={layer}
+                  assets={assets}
+                  width={documentState.width}
+                  height={documentState.height}
+                />
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() => setActiveLayerId(layer.id)}
+                    onDoubleClick={() => setEditingId(layer.id)}
                   >
-                    <Layers2 />
-                  </Button>
-                ) : null}
+                    {editingId === layer.id ? (
+                      <Input
+                        autoFocus
+                        defaultValue={layer.name}
+                        onBlur={(event) => {
+                          renameLayer(layer.id, event.target.value.trim() || layer.name);
+                          setEditingId(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.currentTarget.blur();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <p className="truncate text-sm text-[#1c1917]">{layer.name}</p>
+                        <p className="text-[10px] tracking-[0.16em] text-[#8a8178] uppercase">{layer.kind}</p>
+                      </>
+                    )}
+                  </button>
+                  <div className="mt-1 flex items-center gap-0.5">
+                    <Button variant="ghost" size="icon-xs" onClick={() => toggleLayerVisibility(layer.id)}>
+                      {layer.visible ? <Eye /> : <EyeOff />}
+                    </Button>
+                    <Button variant="ghost" size="icon-xs" onClick={() => toggleLayerLock(layer.id)}>
+                      {layer.locked ? <Lock /> : <LockOpen />}
+                    </Button>
+                    {documentState.layers[0]?.id !== layer.id ? (
+                      <Button
+                        variant={layer.clipped ? "default" : "ghost"}
+                        size="icon-xs"
+                        aria-label="Clip to layer below"
+                        title="Clip to layer below"
+                        onClick={() => toggleLayerClip(layer.id)}
+                      >
+                        <Layers2 />
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
               {active ? (
                 <div className="mt-2 space-y-2">
@@ -119,6 +137,24 @@ export function LayerPanel() {
                   >
                     {layer.alphaLocked ? "Alpha locked" : "Alpha lock"}
                   </Button>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Button variant="outline" size="sm" onClick={() => duplicateLayer(layer.id)}>
+                      Duplicate
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => mergeLayerDown(layer.id)}>
+                      Merge down
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => copyLayer(layer.id)}>
+                      <Copy />
+                      Copy
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => pasteLayer()} disabled={!layerClipboard}>
+                      Paste
+                    </Button>
+                    <Button variant="outline" size="sm" className="col-span-2" onClick={() => clearLayer(layer.id)}>
+                      Clear layer
+                    </Button>
+                  </div>
                   <div className="flex items-center justify-between">
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon-xs" onClick={() => reorderLayer(layer.id, "up")}>

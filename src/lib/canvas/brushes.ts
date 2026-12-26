@@ -20,6 +20,15 @@ export const BRUSHES: Record<BrushId, BrushStyle> = {
     blur: 0,
     grain: true,
   },
+  liner: {
+    id: "liner",
+    label: "Liner",
+    widthScale: 0.62,
+    opacityScale: 1,
+    pressureFloor: 0.28,
+    blur: 0,
+    grain: false,
+  },
   ink: {
     id: "ink",
     label: "Ink",
@@ -38,6 +47,15 @@ export const BRUSHES: Record<BrushId, BrushStyle> = {
     blur: 0,
     grain: false,
   },
+  charcoal: {
+    id: "charcoal",
+    label: "Charcoal",
+    widthScale: 1.2,
+    opacityScale: 0.78,
+    pressureFloor: 0.22,
+    blur: 1,
+    grain: true,
+  },
   wash: {
     id: "wash",
     label: "Wash",
@@ -49,12 +67,27 @@ export const BRUSHES: Record<BrushId, BrushStyle> = {
   },
 };
 
+export const BRUSH_LIBRARY: { tool: "pencil" | "liner" | "pen" | "brush" | "charcoal" | "wash"; brush: BrushId }[] = [
+  { tool: "pencil", brush: "pencil" },
+  { tool: "liner", brush: "liner" },
+  { tool: "pen", brush: "ink" },
+  { tool: "brush", brush: "marker" },
+  { tool: "charcoal", brush: "charcoal" },
+  { tool: "wash", brush: "wash" },
+];
+
 export function brushForTool(tool: StrokeTool | string): BrushId {
   if (tool === "pencil") {
     return "pencil";
   }
+  if (tool === "liner") {
+    return "liner";
+  }
   if (tool === "pen" || tool === "line") {
     return "ink";
+  }
+  if (tool === "charcoal") {
+    return "charcoal";
   }
   if (tool === "wash") {
     return "wash";
