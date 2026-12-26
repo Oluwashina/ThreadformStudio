@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { PaletteSuggestionResult } from "@/lib/ai/fashion-assistant";
 import { requestPaletteSuggestion } from "@/lib/ai/request-palette";
+import { extractPaletteFromImage } from "@/lib/canvas/extract-palette";
+import { harmonyColors, type HarmonyKind } from "@/lib/canvas/harmonies";
 import { isHexColor, normalizeHex } from "@/lib/color";
 import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
@@ -129,6 +131,66 @@ export function PalettePanel() {
             setHexDraft(null);
           }}
         />
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        {(["complementary", "split", "analogous", "triad", "tetrad"] as HarmonyKind[]).map((kind) => (
+          <Button key={kind} variant="outline" size="sm" onClick={() => void addColors(harmonyColors(color, kind))}>
+            {kind}
+          </Button>
+        ))}
+      </div>
+      <div className="flex gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => {
+            const blob = new Blob([JSON.stringify(activePalette ?? { name: paletteName, colors: [color] }, null, 2)], {
+              type: "application/json",
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "threadform-palette.json";
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          Export
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={() => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = "application/json,image/png,image/jpeg,image/webp";
+            input.onchange = async () => {
+              const file = input.files?.[0];
+              if (!file) {
+                return;
+              }
+              if (file.type.startsWith("image/")) {
+                const src = URL.createObjectURL(file);
+                const image = new Image();
+                image.onload = () => {
+                  void addColors(extractPaletteFromImage(image));
+                  URL.revokeObjectURL(src);
+                };
+                image.src = src;
+                return;
+              }
+              const parsed = JSON.parse(await file.text()) as { colors?: string[] };
+              if (parsed.colors) {
+                void addColors(parsed.colors);
+              }
+            };
+            input.click();
+          }}
+        >
+          Import
+        </Button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {recentColors.map((swatch) => (

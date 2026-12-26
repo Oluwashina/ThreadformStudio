@@ -3,15 +3,19 @@
 import {
   Blend,
   Circle,
+  Crop,
   Eraser,
   Hand,
+  Lasso,
   Minus,
   MousePointer2,
   Paintbrush,
   PaintBucket,
   Pipette,
+  ScanSearch,
   Square,
   Type,
+  Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
@@ -27,8 +31,13 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Paintbrush }[] = [
   { id: "line", label: "Line", icon: Minus },
   { id: "rect", label: "Rectangle", icon: Square },
   { id: "ellipse", label: "Ellipse", icon: Circle },
+  { id: "lasso", label: "Lasso", icon: Lasso },
+  { id: "select-rect", label: "Marquee", icon: Crop },
+  { id: "wand", label: "Magic wand", icon: Wand2 },
+  { id: "transform", label: "Transform selection", icon: ScanSearch },
   { id: "eyedropper", label: "Eyedropper", icon: Pipette },
   { id: "fill", label: "ColorDrop", icon: PaintBucket },
+  { id: "lasso-fill", label: "Lasso fill", icon: Lasso },
   { id: "text", label: "Text", icon: Type },
 ];
 
@@ -92,7 +101,7 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
           tool === item.id ||
           (item.id === "brush" && isPaintBrushTool(tool)) ||
           (item.id === "smudge" && isBlendTool(tool));
-        const label = item.id === "brush" ? BRUSHES[brushId]?.label ?? item.label : item.label;
+        const label = item.id === "brush" ? BRUSHES[brushId as keyof typeof BRUSHES]?.label ?? item.label : item.label;
         return (
           <Button
             key={item.id}

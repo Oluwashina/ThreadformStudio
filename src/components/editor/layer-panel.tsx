@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { useEditorStore } from "@/stores/editor-store";
+import { LAYER_BLEND_MODES } from "@/types/studio";
 
 export function LayerPanel() {
   const documentState = useEditorStore((state) => state.document);
@@ -20,7 +21,10 @@ export function LayerPanel() {
   const toggleLayerLock = useEditorStore((state) => state.toggleLayerLock);
   const toggleLayerClip = useEditorStore((state) => state.toggleLayerClip);
   const toggleLayerAlphaLock = useEditorStore((state) => state.toggleLayerAlphaLock);
-  const toggleLayerBlend = useEditorStore((state) => state.toggleLayerBlend);
+  const setLayerBlend = useEditorStore((state) => state.setLayerBlend);
+  const setLayerAdjustments = useEditorStore((state) => state.setLayerAdjustments);
+  const addLayerGroup = useEditorStore((state) => state.addLayerGroup);
+  const assignLayerGroup = useEditorStore((state) => state.assignLayerGroup);
   const setLayerOpacity = useEditorStore((state) => state.setLayerOpacity);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const duplicateLayer = useEditorStore((state) => state.duplicateLayer);
@@ -41,9 +45,14 @@ export function LayerPanel() {
     <section className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Layers</h2>
-        <Button variant="ghost" size="icon-sm" onClick={() => addLayer("drawing")} aria-label="Add layer">
-          <Plus />
-        </Button>
+        <div className="flex gap-1">
+          <Button variant="ghost" size="sm" onClick={addLayerGroup}>
+            Group
+          </Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => addLayer("drawing")} aria-label="Add layer">
+            <Plus />
+          </Button>
+        </div>
       </div>
       <div className="space-y-1">
         {layers.map((layer) => {
@@ -121,14 +130,63 @@ export function LayerPanel() {
                       setLayerOpacity(layer.id, next ?? layer.opacity);
                     }}
                   />
-                  <Button
-                    variant={layer.blendMode === "multiply" ? "default" : "outline"}
-                    size="sm"
-                    className="w-full"
-                    onClick={() => toggleLayerBlend(layer.id)}
+                  <select
+                    className="w-full border border-[#e4d9cc] bg-white px-2 py-1 text-xs"
+                    value={layer.blendMode}
+                    onChange={(event) => setLayerBlend(layer.id, event.target.value as typeof layer.blendMode)}
                   >
-                    {layer.blendMode === "multiply" ? "Multiply" : "Normal"}
-                  </Button>
+                    {LAYER_BLEND_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {mode}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="w-full border border-[#e4d9cc] bg-white px-2 py-1 text-xs"
+                    value={layer.groupId ?? ""}
+                    onChange={(event) => assignLayerGroup(layer.id, event.target.value || null)}
+                  >
+                    <option value="">No group</option>
+                    {documentState.groups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Slider
+                    min={-0.5}
+                    max={0.5}
+                    step={0.01}
+                    value={[layer.adjustments?.brightness ?? 0]}
+                    onValueChange={(value) =>
+                      setLayerAdjustments(layer.id, { brightness: (Array.isArray(value) ? value[0] : value) ?? 0 })
+                    }
+                  />
+                  <Slider
+                    min={-0.5}
+                    max={0.5}
+                    step={0.01}
+                    value={[layer.adjustments?.contrast ?? 0]}
+                    onValueChange={(value) =>
+                      setLayerAdjustments(layer.id, { contrast: (Array.isArray(value) ? value[0] : value) ?? 0 })
+                    }
+                  />
+                  <div className="grid grid-cols-2 gap-1">
+                    <Button
+                      variant={layer.adjustments?.invert ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setLayerAdjustments(layer.id, { invert: !layer.adjustments?.invert })}
+                    >
+                      Invert
+                    </Button>
+                    <Button
+                      variant={layer.adjustments?.grayscale ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setLayerAdjustments(layer.id, { grayscale: !layer.adjustments?.grayscale })}
+                    >
+                      Gray
+                    </Button>
+                  </div>
                   <Button
                     variant={layer.alphaLocked ? "default" : "outline"}
                     size="sm"

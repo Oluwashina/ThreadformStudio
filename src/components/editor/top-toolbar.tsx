@@ -12,6 +12,7 @@ import {
   Undo2,
   ZoomIn,
   ZoomOut,
+  Maximize2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +21,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { CanvasResizeDialog } from "@/components/editor/canvas-resize-dialog";
+import { ScanSketchButton } from "@/components/editor/scan-sketch-dialog";
 import { TimelapseDialog } from "@/components/editor/timelapse-dialog";
-import { exportArtworkPng } from "@/lib/canvas/export-artwork";
+import { VariationCompare } from "@/components/editor/variation-compare";
+import { exportArtworkJpg, exportArtworkPdf, exportArtworkPng } from "@/lib/canvas/export-artwork";
 import type { PerspectiveMode } from "@/types/studio";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
@@ -44,11 +48,14 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const canUndo = useEditorStore((state) => state.canUndo);
   const canRedo = useEditorStore((state) => state.canRedo);
   const setZoom = useEditorStore((state) => state.setZoom);
+  const requestFit = useEditorStore((state) => state.requestFit);
+  const setGuideKind = useEditorStore((state) => state.setGuideKind);
   const canvasFlipped = useEditorStore((state) => state.canvasFlipped);
   const toggleCanvasFlip = useEditorStore((state) => state.toggleCanvasFlip);
   const symmetry = useEditorStore((state) => state.symmetry);
   const setSymmetry = useEditorStore((state) => state.setSymmetry);
   const documentState = useEditorStore((state) => state.document);
+  const guides = documentState?.guides;
   const setPerspectiveMode = useEditorStore((state) => state.setPerspectiveMode);
   const setPerspective = useEditorStore((state) => state.setPerspective);
   const perspectiveMode = documentState?.perspective?.mode ?? "off";
@@ -83,6 +90,9 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
         <Button variant="ghost" size="icon-sm" onClick={() => setZoom(Math.min(4, zoom + 0.1))} aria-label="Zoom in">
           <ZoomIn />
         </Button>
+        <Button variant="ghost" size="icon-sm" onClick={requestFit} aria-label="Fit canvas">
+          <Maximize2 />
+        </Button>
         <Button
           variant={canvasFlipped ? "default" : "ghost"}
           size="icon-sm"
@@ -96,10 +106,10 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
           <DropdownMenuTrigger
             render={
               <Button
-                variant={symmetry === "off" ? "ghost" : "default"}
+                variant={symmetry.mode === "off" ? "ghost" : "default"}
                 size="icon-sm"
                 aria-label="Symmetry"
-                aria-pressed={symmetry !== "off"}
+                aria-pressed={symmetry.mode !== "off"}
               />
             }
           >
@@ -110,6 +120,8 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
             <DropdownMenuItem onClick={() => setSymmetry("vertical")}>Vertical symmetry</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setSymmetry("horizontal")}>Horizontal symmetry</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setSymmetry("quad")}>Quad symmetry</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSymmetry("free")}>Free-angle symmetry</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSymmetry("radial")}>Radial symmetry</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <DropdownMenu>
@@ -144,7 +156,25 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant={guides?.kind && guides.kind !== "off" ? "default" : "ghost"} size="sm" aria-label="Drawing guides" />
+            }
+          >
+            Rulers
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={() => setGuideKind("off")}>Guides off</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setGuideKind("ruler")}>Ruler</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setGuideKind("ellipse")}>Ellipse guide</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setGuideKind("curve")}>Curve guide</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <CanvasResizeDialog />
+        <ScanSketchButton />
         <TimelapseDialog />
+        <VariationCompare />
         {!compact ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
@@ -197,19 +227,29 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
         >
           {compact ? "Board" : "Moodboard"}
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            if (!project) {
-              return;
-            }
-            exportArtworkPng(`${project.name.replace(/\s+/g, "-").toLowerCase()}.png`);
-          }}
-        >
-          <Download />
-          <span className="hidden sm:inline">Export</span>
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+            <Download />
+            <span className="hidden sm:inline">Export</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem
+              onClick={() => project && exportArtworkPng(`${project.name.replace(/\s+/g, "-").toLowerCase()}.png`)}
+            >
+              PNG
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => project && exportArtworkJpg(`${project.name.replace(/\s+/g, "-").toLowerCase()}.jpg`)}
+            >
+              JPG
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => project && exportArtworkPdf(`${project.name.replace(/\s+/g, "-").toLowerCase()}.pdf`)}
+            >
+              PDF
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {!compact ? (
           <Button variant="ghost" size="icon-sm" onClick={toggleLeft} aria-label="Toggle tools">
             <PanelLeft />

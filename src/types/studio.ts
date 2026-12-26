@@ -32,11 +32,16 @@ export type DrawingTool =
   | "ellipse"
   | "eyedropper"
   | "fill"
+  | "lasso-fill"
   | "wash"
   | "smudge"
   | "blur"
   | "sharpen"
-  | "text";
+  | "text"
+  | "lasso"
+  | "select-rect"
+  | "wand"
+  | "transform";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
@@ -74,7 +79,91 @@ export type BrushId =
   | "soft-eraser"
   | "textured-eraser";
 
-export type LayerBlendMode = "normal" | "multiply";
+export const LAYER_BLEND_MODES = [
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+] as const;
+
+export type LayerBlendMode = (typeof LAYER_BLEND_MODES)[number];
+
+export type SelectionCombine = "replace" | "add" | "subtract";
+
+export type FillKind = "solid" | "linear" | "radial";
+
+export type StrokeAssist = "off" | "steady" | "predictive";
+
+export type GuideKind = "off" | "ruler" | "ellipse" | "curve";
+
+export interface BrushSettings {
+  spacing: number;
+  flow: number;
+  taper: number;
+  grain: number;
+}
+
+export interface CustomBrush {
+  id: string;
+  label: string;
+  base: BrushId;
+  settings: BrushSettings;
+  widthScale: number;
+  opacityScale: number;
+}
+
+export interface LayerAdjustments {
+  brightness: number;
+  contrast: number;
+  invert: boolean;
+  grayscale: boolean;
+}
+
+export interface LayerGroup {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  collapsed: boolean;
+}
+
+export interface DrawingGuides {
+  kind: GuideKind;
+  snap: boolean;
+  visible: boolean;
+  locked: boolean;
+  ruler: { x1: number; y1: number; x2: number; y2: number };
+  ellipse: { cx: number; cy: number; rx: number; ry: number; rotation: number };
+  curve: { x1: number; y1: number; cx: number; cy: number; x2: number; y2: number };
+}
+
+export interface MeasurementGuides {
+  visible: boolean;
+  bust: number;
+  waist: number;
+  hip: number;
+  hem: number;
+}
+
+export interface SymmetrySettings {
+  mode: "off" | "vertical" | "horizontal" | "quad" | "radial" | "free";
+  originX: number;
+  originY: number;
+  angle: number;
+  sectors: number;
+}
 
 export interface StrokePoint {
   x: number;
@@ -86,12 +175,13 @@ export interface StrokeObject {
   id: string;
   type: "stroke";
   tool: StrokeTool;
-  brush?: BrushId;
+  brush?: BrushId | string;
   color: string;
   strokeWidth: number;
   opacity: number;
   points: StrokePoint[];
   alphaLocked?: boolean;
+  settings?: BrushSettings;
 }
 
 export interface ShapeObject {
@@ -143,7 +233,7 @@ export interface ImageObject {
   id: string;
   type: "image";
   assetId: string;
-  kind: "reference" | "croquis" | "import" | "fill" | "smudge";
+  kind: "reference" | "croquis" | "import" | "fill" | "smudge" | "scan" | "fabric" | "selection";
   x: number;
   y: number;
   width: number;
@@ -166,6 +256,8 @@ export interface Layer {
   blendMode: LayerBlendMode;
   opacity: number;
   objects: CanvasObject[];
+  groupId?: string | null;
+  adjustments?: LayerAdjustments;
 }
 
 export interface CanvasDocument {
@@ -173,9 +265,14 @@ export interface CanvasDocument {
   variationId: string;
   width: number;
   height: number;
+  dpi: number;
   background: string;
   layers: Layer[];
+  groups: LayerGroup[];
   perspective?: PerspectiveGuide;
+  guides?: DrawingGuides;
+  measurements?: MeasurementGuides;
+  lookNotes?: string;
 }
 
 export interface AssetRecord {

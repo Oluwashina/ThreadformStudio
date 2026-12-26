@@ -20,6 +20,8 @@ const TOOL_KEYS: Record<string, DrawingTool> = {
   i: "eyedropper",
   g: "fill",
   t: "text",
+  q: "lasso",
+  u: "wand",
 };
 
 export function useEditorShortcuts(): void {
@@ -58,17 +60,31 @@ export function useEditorShortcuts(): void {
         store.deleteSelected();
       }
 
+      if (meta && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        store.selectAll();
+      }
+
+      if (meta && event.key.toLowerCase() === "d" && event.shiftKey) {
+        event.preventDefault();
+        store.clearSelection();
+      }
+
+      if (!meta && event.key === "0") {
+        store.requestFit();
+      }
+
       if (!meta && event.key.toLowerCase() === "f") {
         store.toggleCanvasFlip();
       }
 
       if (!meta && event.key.toLowerCase() === "m") {
-        const order = ["off", "vertical", "horizontal", "quad"] as const;
-        const index = order.indexOf(store.symmetry);
+        const order = ["off", "vertical", "horizontal", "quad", "free", "radial"] as const;
+        const index = order.indexOf(store.symmetry.mode);
         store.setSymmetry(order[(index + 1) % order.length]);
       }
 
-      if ((meta && event.key.toLowerCase() === "d") || (meta && event.shiftKey && event.key.toLowerCase() === "d")) {
+      if (meta && event.key.toLowerCase() === "d" && !event.shiftKey) {
         if (store.activeLayerId) {
           event.preventDefault();
           store.duplicateLayer(store.activeLayerId);

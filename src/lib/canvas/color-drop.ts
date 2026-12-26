@@ -3,8 +3,19 @@ import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { normalizeHex } from "@/lib/color";
 import type { CanvasDocument, Layer, ShapeObject, StrokeObject } from "@/types/studio";
 
-const GAP_CLOSE = 3;
+const DEFAULT_GAP_CLOSE = 4;
 const LEAK_RATIO = 0.86;
+
+export interface FillOptions {
+  tolerance?: number;
+  sampleAll?: boolean;
+  gapClose?: number;
+  kind?: "solid" | "linear" | "radial";
+  endX?: number;
+  endY?: number;
+  secondaryColor?: string;
+  selection?: Uint8Array | null;
+}
 
 export interface ColorDropResult {
   blob: Blob;
@@ -18,10 +29,10 @@ function isBoundaryLayer(layer: Layer): boolean {
   return layer.visible && (layer.kind === "drawing" || layer.kind === "garment" || layer.kind === "color");
 }
 
-function strokeShape(ctx: CanvasRenderingContext2D, object: ShapeObject): void {
+function strokeShape(ctx: CanvasRenderingContext2D, object: ShapeObject, gapClose: number): void {
   ctx.save();
   ctx.strokeStyle = "#000000";
-  ctx.lineWidth = object.strokeWidth + GAP_CLOSE;
+  ctx.lineWidth = object.strokeWidth + gapClose;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalAlpha = 1;
@@ -40,20 +51,32 @@ function strokeShape(ctx: CanvasRenderingContext2D, object: ShapeObject): void {
   ctx.restore();
 }
 
-function drawBoundaries(ctx: CanvasRenderingContext2D, documentState: CanvasDocument): void {
+function drawBoundaries(
+  ctx: CanvasRenderingContext2D,
+  documentState: CanvasDocument,
+  options: FillOptions,
+  activeLayerId?: string | null,
+): void {
+  const gapClose = options.gapClose ?? DEFAULT_GAP_CLOSE;
   for (const layer of documentState.layers) {
-    if (!isBoundaryLayer(layer)) {
+    if (!layer.visible) {
+      continue;
+    }
+    if (options.sampleAll === false && activeLayerId && layer.id !== activeLayerId) {
+      continue;
+    }
+    if (options.sampleAll !== false && !isBoundaryLayer(layer) && layer.id !== activeLayerId) {
       continue;
     }
     for (const object of layer.objects) {
       if (object.type === "stroke" && object.tool !== "eraser") {
         const widened: StrokeObject = {
           ...object,
-          strokeWidth: object.strokeWidth + GAP_CLOSE,
+          strokeWidth: object.strokeWidth + gapClose,
         };
         drawVariableStroke(ctx, widened.points, widened.strokeWidth, "#000000", 1, "source-over", brushForStroke(object));
       } else if (object.type === "shape") {
-        strokeShape(ctx, object);
+        strokeShape(ctx, object, gapClose);
       }
     }
   }
@@ -96,6 +119,8 @@ function floodMask(
   height: number,
   startX: number,
   startY: number,
+  tolerance: number,
+  selection?: Uint8Array | null,
 ): { filled: Uint8Array; count: number; minX: number; minY: number; maxX: number; maxY: number } {
   const filled = new Uint8Array(width * height);
   const stack = [startY * width + startX];
@@ -104,6 +129,7 @@ function floodMask(
   let minY = startY;
   let maxX = startX;
   let maxY = startY;
+  const cutoff = Math.max(8, Math.min(250, 255 - tolerance));
 
   while (stack.length > 0) {
     const index = stack.pop();
@@ -112,7 +138,10 @@ function floodMask(
     }
     const x = index % width;
     const y = (index - x) / width;
-    if (alpha[index * 4 + 3] >= 40) {
+    if (selection && !selection[index]) {
+      continue;
+    }
+    if (alpha[index * 4 + 3] >= cutoff) {
       continue;
     }
 
@@ -132,12 +161,23 @@ function floodMask(
   return { filled, count, minX, minY, maxX, maxY };
 }
 
+function parseRgb(color: string): { red: number; green: number; blue: number } {
+  const hex = normalizeHex(color) ?? "#1c1917";
+  return {
+    red: Number.parseInt(hex.slice(1, 3), 16),
+    green: Number.parseInt(hex.slice(3, 5), 16),
+    blue: Number.parseInt(hex.slice(5, 7), 16),
+  };
+}
+
 export async function colorDropFill(
   documentState: CanvasDocument,
   x: number,
   y: number,
   color: string,
   opacity: number,
+  options: FillOptions = {},
+  activeLayerId?: string | null,
 ): Promise<ColorDropResult | { error: string }> {
   const width = documentState.width;
   const height = documentState.height;
@@ -149,7 +189,7 @@ export async function colorDropFill(
     return { error: "ColorDrop could not read the canvas." };
   }
 
-  drawBoundaries(maskContext, documentState);
+  drawBoundaries(maskContext, documentState, options, activeLayerId);
   const maskData = maskContext.getImageData(0, 0, width, height).data;
   const startX = Math.round(x);
   const startY = Math.round(y);
@@ -158,7 +198,7 @@ export async function colorDropFill(
     return { error: "Tap inside a closed outline to fill it." };
   }
 
-  const region = floodMask(maskData, width, height, open.x, open.y);
+  const region = floodMask(maskData, width, height, open.x, open.y, options.tolerance ?? 48, options.selection);
   if (region.count === 0) {
     return { error: "Tap inside a closed outline to fill it." };
   }
@@ -178,12 +218,13 @@ export async function colorDropFill(
     return { error: "ColorDrop could not write the fill." };
   }
 
-  const hex = normalizeHex(color) ?? "#1c1917";
-  const red = Number.parseInt(hex.slice(1, 3), 16);
-  const green = Number.parseInt(hex.slice(3, 5), 16);
-  const blue = Number.parseInt(hex.slice(5, 7), 16);
+  const startColor = parseRgb(color);
+  const endColor = parseRgb(options.secondaryColor ?? color);
   const alpha = Math.round(Math.min(1, Math.max(0.05, opacity)) * 255);
   const image = outputContext.createImageData(cropWidth, cropHeight);
+  const endX = options.endX ?? x + cropWidth;
+  const endY = options.endY ?? y;
+  const span = Math.max(1, Math.hypot(endX - x, endY - y));
 
   for (let row = region.minY; row <= region.maxY; row += 1) {
     for (let column = region.minX; column <= region.maxX; column += 1) {
@@ -191,9 +232,15 @@ export async function colorDropFill(
         continue;
       }
       const offset = ((row - region.minY) * cropWidth + (column - region.minX)) * 4;
-      image.data[offset] = red;
-      image.data[offset + 1] = green;
-      image.data[offset + 2] = blue;
+      let mix = 0;
+      if (options.kind === "linear") {
+        mix = Math.max(0, Math.min(1, ((column - x) * (endX - x) + (row - y) * (endY - y)) / (span * span)));
+      } else if (options.kind === "radial") {
+        mix = Math.max(0, Math.min(1, Math.hypot(column - x, row - y) / span));
+      }
+      image.data[offset] = Math.round(startColor.red + (endColor.red - startColor.red) * mix);
+      image.data[offset + 1] = Math.round(startColor.green + (endColor.green - startColor.green) * mix);
+      image.data[offset + 2] = Math.round(startColor.blue + (endColor.blue - startColor.blue) * mix);
       image.data[offset + 3] = alpha;
     }
   }
@@ -211,4 +258,56 @@ export async function colorDropFill(
     width: cropWidth,
     height: cropHeight,
   };
+}
+
+export async function lassoFill(
+  width: number,
+  height: number,
+  points: { x: number; y: number }[],
+  color: string,
+  opacity: number,
+  selection?: Uint8Array | null,
+): Promise<ColorDropResult | { error: string }> {
+  if (points.length < 3) {
+    return { error: "Draw a closed shape to fill it." };
+  }
+  const { fillPolygonMask, maskBounds } = await import("@/lib/canvas/selection");
+  const mask = fillPolygonMask(width, height, points);
+  if (selection) {
+    for (let index = 0; index < mask.length; index += 1) {
+      mask[index] = mask[index] && selection[index] ? 1 : 0;
+    }
+  }
+  const bounds = maskBounds(mask, width, height);
+  if (!bounds) {
+    return { error: "Draw a closed shape to fill it." };
+  }
+  const output = document.createElement("canvas");
+  output.width = bounds.width;
+  output.height = bounds.height;
+  const ctx = output.getContext("2d");
+  if (!ctx) {
+    return { error: "Lasso fill could not write the fill." };
+  }
+  const rgb = parseRgb(color);
+  const alpha = Math.round(Math.min(1, Math.max(0.05, opacity)) * 255);
+  const image = ctx.createImageData(bounds.width, bounds.height);
+  for (let row = 0; row < bounds.height; row += 1) {
+    for (let column = 0; column < bounds.width; column += 1) {
+      if (!mask[(bounds.y + row) * width + (bounds.x + column)]) {
+        continue;
+      }
+      const offset = (row * bounds.width + column) * 4;
+      image.data[offset] = rgb.red;
+      image.data[offset + 1] = rgb.green;
+      image.data[offset + 2] = rgb.blue;
+      image.data[offset + 3] = alpha;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
+  if (!blob) {
+    return { error: "Lasso fill could not save the fill." };
+  }
+  return { blob, ...bounds };
 }

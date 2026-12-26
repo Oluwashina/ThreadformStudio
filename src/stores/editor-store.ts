@@ -1,27 +1,42 @@
 import { create } from "zustand";
-import { brushForDrawingTool } from "@/lib/canvas/brushes";
-import { cloneDocument, createLayer } from "@/lib/canvas/defaults";
+import { brushForDrawingTool, DEFAULT_BRUSH_SETTINGS } from "@/lib/canvas/brushes";
+import { loadCustomBrushes, saveCustomBrushes } from "@/lib/canvas/custom-brushes";
+import { cloneDocument, createLayer, DEFAULT_ADJUSTMENTS, isBlendMode } from "@/lib/canvas/defaults";
+import { normalizeGuides } from "@/lib/canvas/guides";
+import { normalizeMeasurements } from "@/lib/canvas/measurements";
 import { defaultVanishingPoints, normalizePerspective } from "@/lib/canvas/perspective";
-import { mirroredShapes, mirroredStrokes, type SymmetryMode } from "@/lib/canvas/symmetry";
+import { cropDocument, resizeDocument } from "@/lib/canvas/resize-document";
+import { combineMasks, invertMask, maskHasPixels } from "@/lib/canvas/selection";
+import { defaultSymmetry, mirroredShapes, mirroredStrokes } from "@/lib/canvas/symmetry";
 import { normalizeHex } from "@/lib/color";
 import { createId, nowIso } from "@/lib/ids";
 import type {
   AssetRecord,
+  BrushSettings,
   CanvasDocument,
   CanvasObject,
+  CustomBrush,
   DesignVariation,
-  BrushId,
+  DrawingGuides,
   DrawingTool,
+  FillKind,
+  GuideKind,
   ImageObject,
   Layer,
+  LayerAdjustments,
+  LayerBlendMode,
   LayerKind,
+  MeasurementGuides,
   Palette,
   PerspectiveGuide,
   PerspectiveMode,
   Project,
   SaveStatus,
+  SelectionCombine,
   ShapeObject,
+  StrokeAssist,
   StrokeObject,
+  SymmetrySettings,
   TextAlign,
   TextObject,
 } from "@/types/studio";
@@ -36,17 +51,29 @@ interface EditorState {
   assets: Record<string, AssetRecord>;
   palettes: Palette[];
   tool: DrawingTool;
-  brushId: BrushId;
+  brushId: string;
   color: string;
+  secondaryColor: string;
   strokeWidth: number;
   opacity: number;
   streamline: number;
   pressureSmoothing: number;
+  brushSettings: BrushSettings;
+  customBrushes: CustomBrush[];
+  strokeAssist: StrokeAssist;
+  strokeAssistAmount: number;
+  fillKind: FillKind;
+  fillTolerance: number;
+  fillSampleAll: boolean;
+  fillGapClose: number;
+  selectionMask: Uint8Array | null;
+  selectionCombine: SelectionCombine;
+  wandTolerance: number;
   notice: string | null;
   zoom: number;
   pan: { x: number; y: number };
   canvasFlipped: boolean;
-  symmetry: SymmetryMode;
+  symmetry: SymmetrySettings;
   recentColors: string[];
   layerClipboard: CanvasObject[] | null;
   textSize: number;
@@ -55,6 +82,9 @@ interface EditorState {
   editingTextId: string | null;
   selectedObjectId: string | null;
   activeLayerId: string | null;
+  referenceOverlay: { src: string; opacity: number; visible: boolean } | null;
+  compareVariationId: string | null;
+  hintsOpen: boolean;
   history: CanvasDocument[];
   historyIndex: number;
   saveStatus: SaveStatus;
@@ -70,17 +100,43 @@ interface EditorState {
   }) => void;
   reset: () => void;
   setTool: (tool: DrawingTool) => void;
-  setBrush: (brushId: BrushId, tool?: DrawingTool) => void;
+  setBrush: (brushId: string, tool?: DrawingTool) => void;
   setColor: (color: string) => void;
+  setSecondaryColor: (color: string) => void;
   setStrokeWidth: (width: number) => void;
   setOpacity: (opacity: number) => void;
   setStreamline: (streamline: number) => void;
   setPressureSmoothing: (pressureSmoothing: number) => void;
+  setBrushSettings: (patch: Partial<BrushSettings>) => void;
+  setCustomBrushes: (brushes: CustomBrush[]) => void;
+  setStrokeAssist: (strokeAssist: StrokeAssist) => void;
+  setStrokeAssistAmount: (amount: number) => void;
+  setFillKind: (fillKind: FillKind) => void;
+  setFillTolerance: (fillTolerance: number) => void;
+  setFillSampleAll: (fillSampleAll: boolean) => void;
+  setFillGapClose: (fillGapClose: number) => void;
+  setSelectionMask: (mask: Uint8Array | null, combine?: SelectionCombine) => void;
+  invertSelection: () => void;
+  selectAll: () => void;
+  clearSelection: () => void;
+  fitNonce: number;
+  requestFit: () => void;
+  setSelectionCombine: (selectionCombine: SelectionCombine) => void;
+  setWandTolerance: (wandTolerance: number) => void;
   setNotice: (notice: string | null) => void;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number }) => void;
   toggleCanvasFlip: () => void;
-  setSymmetry: (symmetry: SymmetryMode) => void;
+  setSymmetry: (symmetry: SymmetrySettings["mode"] | Partial<SymmetrySettings>) => void;
+  setGuides: (patch: Partial<DrawingGuides>, commit?: boolean) => void;
+  setGuideKind: (kind: GuideKind) => void;
+  setMeasurements: (patch: Partial<MeasurementGuides>) => void;
+  setLookNotes: (lookNotes: string) => void;
+  resizeCanvas: (width: number, height: number, dpi?: number) => void;
+  cropCanvas: (x: number, y: number, width: number, height: number) => void;
+  setReferenceOverlay: (overlay: { src: string; opacity: number; visible: boolean } | null) => void;
+  setCompareVariationId: (id: string | null) => void;
+  setHintsOpen: (open: boolean) => void;
   setTextSize: (textSize: number) => void;
   setTextFont: (textFont: string) => void;
   setTextAlign: (textAlign: TextAlign) => void;
@@ -111,9 +167,15 @@ interface EditorState {
   toggleLayerLock: (layerId: string) => void;
   toggleLayerClip: (layerId: string) => void;
   toggleLayerBlend: (layerId: string) => void;
+  setLayerBlend: (layerId: string, blendMode: LayerBlendMode) => void;
+  setLayerAdjustments: (layerId: string, patch: Partial<LayerAdjustments>) => void;
   toggleLayerAlphaLock: (layerId: string) => void;
   replaceLayerObjects: (layerId: string, objects: CanvasObject[]) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
+  addLayerGroup: () => void;
+  assignLayerGroup: (layerId: string, groupId: string | null) => void;
+  toggleGroupCollapsed: (groupId: string) => void;
+  toggleGroupVisibility: (groupId: string) => void;
   reorderLayer: (layerId: string, direction: "up" | "down") => void;
   duplicateLayer: (layerId: string) => void;
   mergeLayerDown: (layerId: string) => void;
@@ -135,11 +197,18 @@ function findObjectLayer(document: CanvasDocument, objectId: string): Layer | un
 
 function normalizeDocument(document: CanvasDocument): CanvasDocument {
   const next = cloneDocument(document);
+  next.dpi = next.dpi || 72;
+  next.groups = next.groups ?? [];
+  next.lookNotes = next.lookNotes ?? "";
+  next.guides = normalizeGuides(next.guides, next.width, next.height);
+  next.measurements = normalizeMeasurements(next.measurements, next.height);
   next.layers = next.layers.map((layer) => ({
     ...layer,
     clipped: Boolean(layer.clipped),
     alphaLocked: Boolean(layer.alphaLocked),
-    blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
+    blendMode: isBlendMode(layer.blendMode) ? layer.blendMode : "normal",
+    groupId: layer.groupId ?? null,
+    adjustments: { ...DEFAULT_ADJUSTMENTS, ...layer.adjustments },
   }));
   next.perspective = normalizePerspective(next.perspective, next.width, next.height);
   return next;
@@ -165,17 +234,29 @@ const initialState = {
   assets: {} as Record<string, AssetRecord>,
   palettes: [] as Palette[],
   tool: "brush" as DrawingTool,
-  brushId: "marker" as BrushId,
+  brushId: "marker",
   color: "#1c1917",
+  secondaryColor: "#c4a484",
   strokeWidth: 4,
   opacity: 1,
   streamline: 0.5,
   pressureSmoothing: 0.4,
+  brushSettings: { ...DEFAULT_BRUSH_SETTINGS },
+  customBrushes: [] as CustomBrush[],
+  strokeAssist: "off" as StrokeAssist,
+  strokeAssistAmount: 0.45,
+  fillKind: "solid" as FillKind,
+  fillTolerance: 48,
+  fillSampleAll: true,
+  fillGapClose: 4,
+  selectionMask: null as Uint8Array | null,
+  selectionCombine: "replace" as SelectionCombine,
+  wandTolerance: 32,
   notice: null as string | null,
   zoom: 1,
   pan: { x: 0, y: 0 },
   canvasFlipped: false,
-  symmetry: "off" as SymmetryMode,
+  symmetry: defaultSymmetry(1200, 1600),
   recentColors: ["#1c1917"] as string[],
   layerClipboard: null as CanvasObject[] | null,
   textSize: 36,
@@ -184,6 +265,10 @@ const initialState = {
   editingTextId: null as string | null,
   selectedObjectId: null as string | null,
   activeLayerId: null as string | null,
+  referenceOverlay: null as { src: string; opacity: number; visible: boolean } | null,
+  compareVariationId: null as string | null,
+  hintsOpen: false,
+  fitNonce: 0,
   history: [] as CanvasDocument[],
   historyIndex: -1,
   saveStatus: "saved" as SaveStatus,
@@ -215,10 +300,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       zoom: 1,
       pan: { x: 0, y: 0 },
       canvasFlipped: false,
-      symmetry: "off",
+      symmetry: defaultSymmetry(document.width, document.height),
       editingTextId: null,
       brushId: "marker",
       tool: "brush",
+      selectionMask: null,
+      customBrushes: loadCustomBrushes(),
+      compareVariationId: null,
+      hintsOpen: typeof window !== "undefined" && window.localStorage.getItem("threadform-hints-seen") !== "1",
     });
   },
 
@@ -236,6 +325,118 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       tool,
       selectedObjectId: null,
     }),
+  setSecondaryColor: (color) => set({ secondaryColor: normalizeHex(color) ?? color }),
+  setBrushSettings: (patch) => set({ brushSettings: { ...get().brushSettings, ...patch } }),
+  setCustomBrushes: (customBrushes) => {
+    saveCustomBrushes(customBrushes);
+    set({ customBrushes });
+  },
+  setStrokeAssist: (strokeAssist) => set({ strokeAssist }),
+  setStrokeAssistAmount: (strokeAssistAmount) => set({ strokeAssistAmount }),
+  setFillKind: (fillKind) => set({ fillKind }),
+  setFillTolerance: (fillTolerance) => set({ fillTolerance }),
+  setFillSampleAll: (fillSampleAll) => set({ fillSampleAll }),
+  setFillGapClose: (fillGapClose) => set({ fillGapClose }),
+  setSelectionMask: (mask, combine) => {
+    const { document, selectionMask, selectionCombine } = get();
+    if (!document) {
+      return;
+    }
+    if (!mask) {
+      set({ selectionMask: null });
+      return;
+    }
+    const next = combineMasks(selectionMask, mask, combine ?? selectionCombine);
+    set({ selectionMask: maskHasPixels(next) ? next : null });
+  },
+  invertSelection: () => {
+    const { document, selectionMask } = get();
+    if (!document) {
+      return;
+    }
+    if (!selectionMask) {
+      const full = new Uint8Array(document.width * document.height);
+      full.fill(1);
+      set({ selectionMask: full });
+      return;
+    }
+    set({ selectionMask: invertMask(selectionMask) });
+  },
+  selectAll: () => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const full = new Uint8Array(document.width * document.height);
+    full.fill(1);
+    set({ selectionMask: full });
+  },
+  clearSelection: () => set({ selectionMask: null }),
+  requestFit: () => set({ fitNonce: get().fitNonce + 1 }),
+  setSelectionCombine: (selectionCombine) => set({ selectionCombine }),
+  setWandTolerance: (wandTolerance) => set({ wandTolerance }),
+  setGuides: (patch, commit = true) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    next.guides = normalizeGuides({ ...normalizeGuides(document.guides, document.width, document.height), ...patch }, document.width, document.height);
+    if (commit) {
+      get().commitDocument(next);
+      return;
+    }
+    set({ document: next, saveStatus: "unsaved" });
+  },
+  setGuideKind: (kind) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    get().setGuides({ kind, visible: kind !== "off" });
+  },
+  setMeasurements: (patch) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    next.measurements = { ...normalizeMeasurements(document.measurements, document.height), ...patch };
+    get().commitDocument(next);
+  },
+  setLookNotes: (lookNotes) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    next.lookNotes = lookNotes;
+    get().commitDocument(next);
+  },
+  resizeCanvas: (width, height, dpi) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    get().commitDocument(resizeDocument(document, width, height, dpi ?? document.dpi));
+    set({ selectionMask: null });
+  },
+  cropCanvas: (x, y, width, height) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    get().commitDocument(cropDocument(document, x, y, width, height));
+    set({ selectionMask: null });
+  },
+  setReferenceOverlay: (referenceOverlay) => set({ referenceOverlay }),
+  setCompareVariationId: (compareVariationId) => set({ compareVariationId }),
+  setHintsOpen: (hintsOpen) => {
+    if (!hintsOpen && typeof window !== "undefined") {
+      window.localStorage.setItem("threadform-hints-seen", "1");
+    }
+    set({ hintsOpen });
+  },
   setColor: (color) => {
     const next = normalizeHex(color) ?? color;
     const recentColors = [next, ...get().recentColors.filter((item) => item !== next)].slice(0, 12);
@@ -257,7 +458,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setZoom: (zoom) => set({ zoom }),
   setPan: (pan) => set({ pan }),
   toggleCanvasFlip: () => set({ canvasFlipped: !get().canvasFlipped }),
-  setSymmetry: (symmetry) => set({ symmetry }),
+  setSymmetry: (symmetry) => {
+    const current = get().symmetry;
+    if (typeof symmetry === "string") {
+      set({ symmetry: { ...current, mode: symmetry } });
+      return;
+    }
+    set({ symmetry: { ...current, ...symmetry } });
+  },
   setTextSize: (textSize) => set({ textSize }),
   setTextFont: (textFont) => set({ textFont }),
   setTextAlign: (textAlign) => set({ textAlign }),
@@ -318,7 +526,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer || layer.locked) {
       return;
     }
-    const stamped = { ...stroke, alphaLocked: Boolean(layer.alphaLocked) };
+    const stamped = {
+      ...stroke,
+      alphaLocked: Boolean(layer.alphaLocked),
+      settings: stroke.settings ?? get().brushSettings,
+    };
     layer.objects.push(stamped);
     for (const mirrored of mirroredStrokes(stamped, get().symmetry, next.width, next.height)) {
       layer.objects.push({ ...mirrored, alphaLocked: Boolean(layer.alphaLocked) });
@@ -535,6 +747,102 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
     layer.blendMode = layer.blendMode === "multiply" ? "normal" : "multiply";
+    get().commitDocument(next);
+  },
+
+  setLayerBlend: (layerId, blendMode) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.blendMode = blendMode;
+    get().commitDocument(next);
+  },
+
+  setLayerAdjustments: (layerId, patch) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.adjustments = { ...DEFAULT_ADJUSTMENTS, ...layer.adjustments, ...patch };
+    get().commitDocument(next);
+  },
+
+  addLayerGroup: () => {
+    const { document, activeLayerId } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const group = {
+      id: createId(),
+      name: `Group ${next.groups.length + 1}`,
+      visible: true,
+      locked: false,
+      collapsed: false,
+    };
+    next.groups.push(group);
+    const layer = next.layers.find((item) => item.id === activeLayerId);
+    if (layer) {
+      layer.groupId = group.id;
+    }
+    get().commitDocument(next);
+  },
+
+  assignLayerGroup: (layerId, groupId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.groupId = groupId;
+    get().commitDocument(next);
+  },
+
+  toggleGroupCollapsed: (groupId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const group = next.groups.find((item) => item.id === groupId);
+    if (!group) {
+      return;
+    }
+    group.collapsed = !group.collapsed;
+    get().commitDocument(next);
+  },
+
+  toggleGroupVisibility: (groupId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const group = next.groups.find((item) => item.id === groupId);
+    if (!group) {
+      return;
+    }
+    group.visible = !group.visible;
+    for (const layer of next.layers) {
+      if (layer.groupId === groupId) {
+        layer.visible = group.visible;
+      }
+    }
     get().commitDocument(next);
   },
 

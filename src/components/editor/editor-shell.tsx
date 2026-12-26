@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BrushPuck } from "@/components/editor/brush-puck";
 import { CanvasStage } from "@/components/editor/canvas-stage";
 import { LeftToolbar } from "@/components/editor/left-toolbar";
+import { ReferenceOverlay } from "@/components/editor/reference-overlay";
 import { RightSidebar } from "@/components/editor/right-sidebar";
+import { StudioHints } from "@/components/editor/studio-hints";
 import { TopToolbar } from "@/components/editor/top-toolbar";
 import { useAutosave } from "@/hooks/use-autosave";
 import { useEditorShortcuts } from "@/hooks/use-editor-shortcuts";
@@ -93,6 +96,9 @@ export function EditorShell({ projectId }: { projectId: string }) {
         {!isCompact ? <LeftToolbar /> : null}
         <main className="relative min-w-0 flex-1">
           <CanvasStage />
+          <BrushPuck />
+          <ReferenceOverlay />
+          <StudioHints />
           {notice ? (
             <p className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-sm bg-[#1c1917] px-3 py-1.5 text-xs text-[#f6f0e7]">
               {notice}

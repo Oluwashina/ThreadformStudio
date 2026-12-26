@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BRUSH_SETS } from "@/lib/canvas/brushes";
+import { BRUSH_SETS, BRUSHES } from "@/lib/canvas/brushes";
+import { duplicateBrush, exportCustomBrushes, importCustomBrushes } from "@/lib/canvas/custom-brushes";
+import { Button } from "@/components/ui/button";
 import { blurAlongStroke, sharpenAlongStroke, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { useEditorStore } from "@/stores/editor-store";
@@ -61,6 +63,8 @@ const SYMMETRY_OPTIONS = [
   { id: "vertical", label: "Vertical" },
   { id: "horizontal", label: "Horizontal" },
   { id: "quad", label: "Quad" },
+  { id: "free", label: "Free" },
+  { id: "radial", label: "Radial" },
 ] as const;
 
 export function BrushLibrary() {
@@ -71,6 +75,8 @@ export function BrushLibrary() {
   const setTool = useEditorStore((state) => state.setTool);
   const symmetry = useEditorStore((state) => state.symmetry);
   const setSymmetry = useEditorStore((state) => state.setSymmetry);
+  const customBrushes = useEditorStore((state) => state.customBrushes);
+  const setCustomBrushes = useEditorStore((state) => state.setCustomBrushes);
   const [setId, setSetId] = useState(BRUSH_SETS[0].id);
   const activeSet = BRUSH_SETS.find((set) => set.id === setId) ?? BRUSH_SETS[0];
 
@@ -83,7 +89,7 @@ export function BrushLibrary() {
             key={option.id}
             type="button"
             className={`border px-2 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
-              symmetry === option.id ? "border-[#1c1917] bg-white text-[#1c1917]" : "border-[#e4d9cc] bg-[#fbf7f1] text-[#6f675e]"
+              symmetry.mode === option.id ? "border-[#1c1917] bg-white text-[#1c1917]" : "border-[#e4d9cc] bg-[#fbf7f1] text-[#6f675e]"
             }`}
             onClick={() => setSymmetry(option.id)}
           >
@@ -105,6 +111,55 @@ export function BrushLibrary() {
           </button>
         ))}
       </div>
+      <div className="grid grid-cols-2 gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            const base = brushId in BRUSHES ? (brushId as keyof typeof BRUSHES) : "marker";
+            setCustomBrushes([...customBrushes, duplicateBrush(base, BRUSHES[base].label)]);
+          }}
+        >
+          Duplicate
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => exportCustomBrushes(customBrushes)}>
+          Export
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="col-span-2"
+          onClick={() => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = "application/json";
+            input.onchange = async () => {
+              const file = input.files?.[0];
+              if (!file) {
+                return;
+              }
+              setCustomBrushes([...customBrushes, ...(await importCustomBrushes(file))]);
+            };
+            input.click();
+          }}
+        >
+          Import brushes
+        </Button>
+      </div>
+      {customBrushes.length > 0 ? (
+        <div className="grid grid-cols-1 gap-2">
+          {customBrushes.map((brush) => (
+            <button
+              key={brush.id}
+              type="button"
+              className={`w-full border px-2 py-2 text-left ${brushId === brush.id ? "border-[#1c1917] bg-white" : "border-[#e4d9cc] bg-[#fbf7f1]"}`}
+              onClick={() => setBrush(brush.id, "brush")}
+            >
+              <p className="truncate text-sm text-[#1c1917]">{brush.label}</p>
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-2">
         {activeSet.items.map((item) => {
           const active = item.brush

@@ -1,9 +1,16 @@
-import type { BrushId, DrawingTool, StrokeTool } from "@/types/studio";
+import type { BrushId, BrushSettings, CustomBrush, DrawingTool, StrokeTool } from "@/types/studio";
 
 export type BrushTip = "round" | "chisel" | "flat" | "air";
 
+export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
+  spacing: 0.32,
+  flow: 1,
+  taper: 0.15,
+  grain: 0.35,
+};
+
 export interface BrushStyle {
-  id: BrushId;
+  id: BrushId | string;
   label: string;
   widthScale: number;
   opacityScale: number;
@@ -11,6 +18,7 @@ export interface BrushStyle {
   blur: number;
   grain: boolean;
   tip: BrushTip;
+  settings: BrushSettings;
 }
 
 export interface BrushLibraryItem {
@@ -36,7 +44,21 @@ function style(
   grain: boolean,
   tip: BrushTip = "round",
 ): BrushStyle {
-  return { id, label, widthScale, opacityScale, pressureFloor, blur, grain, tip };
+  return {
+    id,
+    label,
+    widthScale,
+    opacityScale,
+    pressureFloor,
+    blur,
+    grain,
+    tip,
+    settings: {
+      ...DEFAULT_BRUSH_SETTINGS,
+      grain: grain ? 0.55 : 0.12,
+      spacing: tip === "air" ? 0.28 : tip === "round" ? 0.22 : 0.38,
+    },
+  };
 }
 
 export const BRUSHES: Record<BrushId, BrushStyle> = {
@@ -171,14 +193,34 @@ export function brushForTool(tool: StrokeTool | string): BrushId {
   return "marker";
 }
 
-export function brushForStroke(stroke: { tool: string; brush?: BrushId }): BrushId {
+export function resolveBrush(id: string | undefined, customBrushes: CustomBrush[] = []): BrushStyle {
+  const custom = customBrushes.find((brush) => brush.id === id);
+  if (custom) {
+    const base = BRUSHES[custom.base] ?? BRUSHES.marker;
+    return {
+      ...base,
+      id: custom.id,
+      label: custom.label,
+      widthScale: custom.widthScale,
+      opacityScale: custom.opacityScale,
+      settings: { ...base.settings, ...custom.settings },
+      grain: custom.settings.grain > 0.2 || base.grain,
+    };
+  }
+  if (id && id in BRUSHES) {
+    return BRUSHES[id as BrushId];
+  }
+  return BRUSHES.marker;
+}
+
+export function brushForStroke(stroke: { tool: string; brush?: BrushId | string }): BrushId {
   if (stroke.brush && stroke.brush in BRUSHES) {
-    return stroke.brush;
+    return stroke.brush as BrushId;
   }
   return brushForTool(stroke.tool);
 }
 
-export function brushForDrawingTool(tool: DrawingTool, current: BrushId): BrushId {
+export function brushForDrawingTool(tool: DrawingTool, current: string): string {
   if (tool === "brush") {
     return current.endsWith("eraser") ? "marker" : current;
   }

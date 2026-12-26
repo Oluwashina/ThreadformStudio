@@ -1,5 +1,7 @@
 import { getRegisteredArtboard, getRegisteredStage } from "@/lib/canvas/stage-registry";
 import { downloadDataUrl } from "@/lib/export/png";
+import { exportCanvasJpg } from "@/lib/export/jpg";
+import { canvasToPdf, downloadBlob } from "@/lib/export/pdf";
 import { useEditorStore } from "@/stores/editor-store";
 
 function withHiddenGuides<T>(hideGuides: boolean, run: () => T): T {
@@ -71,6 +73,28 @@ export function exportArtworkPng(filename: string): string {
   const dataUrl = captureArtwork(documentState.width / rect.width);
   downloadDataUrl(dataUrl, filename);
   return dataUrl;
+}
+
+export function exportArtworkJpg(filename: string): string {
+  const documentState = useEditorStore.getState().document;
+  const artboard = getRegisteredArtboard();
+  if (!documentState || !artboard) {
+    throw new Error("Canvas is not ready to export.");
+  }
+  const rect = artboard.getClientRect({ skipShadow: true, skipStroke: true });
+  const canvas = captureArtworkCanvas(documentState.width / rect.width, { hideGuides: true });
+  return exportCanvasJpg(canvas, filename);
+}
+
+export function exportArtworkPdf(filename: string): void {
+  const documentState = useEditorStore.getState().document;
+  const artboard = getRegisteredArtboard();
+  if (!documentState || !artboard) {
+    throw new Error("Canvas is not ready to export.");
+  }
+  const rect = artboard.getClientRect({ skipShadow: true, skipStroke: true });
+  const canvas = captureArtworkCanvas(documentState.width / rect.width, { hideGuides: true });
+  downloadBlob(canvasToPdf(canvas, filename), filename);
 }
 
 export function captureArtworkThumbnail(): string | null {

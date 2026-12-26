@@ -1,9 +1,23 @@
+import { defaultGuides } from "@/lib/canvas/guides";
+import { defaultMeasurements } from "@/lib/canvas/measurements";
 import { defaultPerspective } from "@/lib/canvas/perspective";
 import { createId } from "@/lib/ids";
-import type { CanvasDocument, Layer, LayerKind } from "@/types/studio";
+import { LAYER_BLEND_MODES, type CanvasDocument, type Layer, type LayerAdjustments, type LayerBlendMode, type LayerKind } from "@/types/studio";
 
 export const DEFAULT_BACKGROUND = "#f4efe6";
 export const DEFAULT_INK = "#1c1917";
+export const DEFAULT_DPI = 72;
+
+export const DEFAULT_ADJUSTMENTS: LayerAdjustments = {
+  brightness: 0,
+  contrast: 0,
+  invert: false,
+  grayscale: false,
+};
+
+export function isBlendMode(value: string | undefined): value is LayerBlendMode {
+  return Boolean(value && (LAYER_BLEND_MODES as readonly string[]).includes(value));
+}
 
 export function createLayer(kind: LayerKind, name?: string): Layer {
   const labels: Record<LayerKind, string> = {
@@ -25,6 +39,8 @@ export function createLayer(kind: LayerKind, name?: string): Layer {
     blendMode: kind === "color" ? "multiply" : "normal",
     opacity: 1,
     objects: [],
+    groupId: null,
+    adjustments: { ...DEFAULT_ADJUSTMENTS },
   };
 }
 
@@ -42,8 +58,13 @@ export function createEmptyDocument(
     variationId,
     width,
     height,
+    dpi: DEFAULT_DPI,
     background: DEFAULT_BACKGROUND,
     perspective: defaultPerspective(width, height),
+    guides: defaultGuides(width, height),
+    measurements: defaultMeasurements(height),
+    lookNotes: "",
+    groups: [],
     layers: [
       createLayer("reference", "References"),
       figure,

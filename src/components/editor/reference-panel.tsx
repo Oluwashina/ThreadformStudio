@@ -13,6 +13,8 @@ export function ReferencePanel() {
   const documentState = useEditorStore((state) => state.document);
   const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
   const updateObject = useEditorStore((state) => state.updateObject);
+  const setReferenceOverlay = useEditorStore((state) => state.setReferenceOverlay);
+  const overlay = useEditorStore((state) => state.referenceOverlay);
 
   const selected = documentState?.layers
     .flatMap((layer) => layer.objects)
@@ -71,6 +73,14 @@ export function ReferencePanel() {
           </button>
         ))}
       </div>
+      {overlay ? (
+        <div className="space-y-2">
+          <Button variant={overlay.visible ? "default" : "outline"} size="sm" className="w-full" onClick={() => setReferenceOverlay({ ...overlay, visible: !overlay.visible })}>
+            {overlay.visible ? "Hide overlay" : "Show overlay"}
+          </Button>
+          <Slider min={0.1} max={1} step={0.01} value={[overlay.opacity]} onValueChange={(value) => setReferenceOverlay({ ...overlay, opacity: (Array.isArray(value) ? value[0] : value) ?? overlay.opacity })} />
+        </div>
+      ) : null}
       {selected?.type === "image" ? (
         <div className="space-y-2">
           <p className="text-xs text-[#6f675e]">Selected image opacity</p>
@@ -90,6 +100,33 @@ export function ReferencePanel() {
             onClick={() => updateObject(selected.id, { locked: !selected.locked })}
           >
             {selected.locked ? "Unlock image" : "Lock as reference"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const src = assets[selected.assetId]?.src;
+              if (src) {
+                setReferenceOverlay({ src, opacity: 0.7, visible: true });
+              }
+            }}
+          >
+            Pin as overlay
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const store = useEditorStore.getState();
+              const garment = store.document?.layers.find((layer) => layer.kind === "garment");
+              if (!garment) {
+                return;
+              }
+              store.addImage({ ...selected, id: crypto.randomUUID(), kind: "fabric", locked: false }, garment.id);
+              store.setNotice("Fabric placed on the garment layer. Clip the layer to keep it inside the shape.");
+            }}
+          >
+            Use as fabric
           </Button>
         </div>
       ) : (

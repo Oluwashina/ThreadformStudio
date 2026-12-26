@@ -380,7 +380,7 @@ export const supabaseAdapter: PersistenceAdapter = {
             locked: row.locked,
             clipped: Boolean(row.clipped ?? storedLayers.get(row.id)?.clipped),
             alphaLocked: Boolean(storedLayers.get(row.id)?.alphaLocked),
-            blendMode: storedLayers.get(row.id)?.blendMode === "multiply" ? "multiply" : "normal",
+            blendMode: storedLayers.get(row.id)?.blendMode ?? "normal",
             opacity: Number(row.opacity),
             objects: row.objects,
           }))
@@ -388,7 +388,7 @@ export const supabaseAdapter: PersistenceAdapter = {
             ...layer,
             clipped: Boolean(layer.clipped),
             alphaLocked: Boolean(layer.alphaLocked),
-            blendMode: layer.blendMode === "multiply" ? "multiply" : "normal",
+            blendMode: layer.blendMode ?? "normal",
           }));
 
     return {
@@ -399,6 +399,11 @@ export const supabaseAdapter: PersistenceAdapter = {
       background: data.background,
       layers,
       perspective: stored.perspective,
+      dpi: stored.dpi ?? 72,
+      groups: stored.groups ?? [],
+      guides: stored.guides,
+      measurements: stored.measurements,
+      lookNotes: stored.lookNotes ?? "",
     };
   },
 

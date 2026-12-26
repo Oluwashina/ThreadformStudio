@@ -1,6 +1,6 @@
-import { BRUSHES, type BrushStyle } from "@/lib/canvas/brushes";
+import { resolveBrush, type BrushStyle } from "@/lib/canvas/brushes";
 import { pressureWidth } from "@/lib/canvas/geometry";
-import type { BrushId, StrokePoint } from "@/types/studio";
+import type { BrushSettings, CustomBrush, StrokePoint } from "@/types/studio";
 
 export function smoothStroke(
   points: StrokePoint[],
@@ -145,15 +145,16 @@ function paintRibbon(
     }
   }
 
-  if (style.grain) {
+  if (style.grain || style.settings.grain > 0.2) {
     ctx.fillStyle = color;
+    const grain = Math.max(style.settings.grain, style.grain ? 0.4 : 0);
     for (let index = 0; index < points.length; index += 2) {
       const point = points[index];
       const radius = pressureWidth(baseWidth, brushPressure(point.pressure, style)) / 2;
       for (let speck = 0; speck < 3; speck += 1) {
         const angle = (index * 1.7 + speck * 2.1) % (Math.PI * 2);
         const distance = radius * (0.25 + ((index + speck) % 5) * 0.12);
-        ctx.globalAlpha = 0.28;
+        ctx.globalAlpha = 0.16 + grain * 0.28;
         ctx.beginPath();
         ctx.arc(point.x + Math.cos(angle) * distance, point.y + Math.sin(angle) * distance, Math.max(0.4, radius * 0.18), 0, Math.PI * 2);
         ctx.fill();
@@ -163,6 +164,18 @@ function paintRibbon(
   }
 }
 
+function applyTaper(points: StrokePoint[], taper: number): StrokePoint[] {
+  if (points.length < 3 || taper <= 0.02) {
+    return points;
+  }
+  const span = Math.max(2, Math.round(points.length * Math.min(0.45, taper)));
+  return points.map((point, index) => {
+    const fromStart = Math.min(1, index / span);
+    const fromEnd = Math.min(1, (points.length - 1 - index) / span);
+    return { ...point, pressure: point.pressure * Math.min(fromStart, fromEnd) };
+  });
+}
+
 export function drawVariableStroke(
   ctx: CanvasRenderingContext2D,
   points: StrokePoint[],
@@ -170,15 +183,19 @@ export function drawVariableStroke(
   color: string,
   opacity: number,
   composite: GlobalCompositeOperation = "source-over",
-  brush: BrushId = "marker",
+  brush: string = "marker",
   alphaLocked = false,
+  customBrushes: CustomBrush[] = [],
+  settings?: BrushSettings,
 ): void {
   if (points.length === 0) {
     return;
   }
 
-  const style = BRUSHES[brush] ?? BRUSHES.marker;
+  const style = resolveBrush(brush, customBrushes);
+  const merged = { ...style.settings, ...settings };
   const width = Math.max(1, baseWidth * style.widthScale);
+  const tapered = applyTaper(points, merged.taper);
 
   let minX = points[0].x;
   let minY = points[0].y;
@@ -201,11 +218,11 @@ export function drawVariableStroke(
   }
 
   ribbon.translate(-minX + pad, -minY + pad);
-  paintRibbon(ribbon, points, width, color, style);
+  paintRibbon(ribbon, tapered, width, color, { ...style, settings: merged });
 
   ctx.save();
   ctx.globalCompositeOperation = alphaLocked && composite === "source-over" ? "source-atop" : composite;
-  ctx.globalAlpha = opacity * style.opacityScale;
+  ctx.globalAlpha = opacity * style.opacityScale * merged.flow;
   if (style.blur > 0) {
     ctx.filter = `blur(${style.blur}px)`;
   }

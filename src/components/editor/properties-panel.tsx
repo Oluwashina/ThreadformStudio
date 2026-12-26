@@ -4,8 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
+import { drawVariableStroke } from "@/lib/canvas/stroke-path";
+import { selectionOutline } from "@/lib/canvas/selection";
+import { createId, nowIso } from "@/lib/ids";
+import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
-import type { TextAlign, TextObject } from "@/types/studio";
+import type { FillKind, SelectionCombine, StrokeAssist, TextAlign, TextObject } from "@/types/studio";
 
 const TEXT_FONTS = [
   { id: "Cormorant Garamond, Georgia, serif", label: "Editorial" },
@@ -44,14 +48,40 @@ export function PropertiesPanel() {
   const updateObject = useEditorStore((state) => state.updateObject);
   const setPerspective = useEditorStore((state) => state.setPerspective);
   const setPerspectiveMode = useEditorStore((state) => state.setPerspectiveMode);
+  const fillKind = useEditorStore((state) => state.fillKind);
+  const fillTolerance = useEditorStore((state) => state.fillTolerance);
+  const fillSampleAll = useEditorStore((state) => state.fillSampleAll);
+  const fillGapClose = useEditorStore((state) => state.fillGapClose);
+  const setFillKind = useEditorStore((state) => state.setFillKind);
+  const setFillTolerance = useEditorStore((state) => state.setFillTolerance);
+  const setFillSampleAll = useEditorStore((state) => state.setFillSampleAll);
+  const setFillGapClose = useEditorStore((state) => state.setFillGapClose);
+  const selectionCombine = useEditorStore((state) => state.selectionCombine);
+  const setSelectionCombine = useEditorStore((state) => state.setSelectionCombine);
+  const invertSelection = useEditorStore((state) => state.invertSelection);
+  const clearSelection = useEditorStore((state) => state.clearSelection);
+  const wandTolerance = useEditorStore((state) => state.wandTolerance);
+  const setWandTolerance = useEditorStore((state) => state.setWandTolerance);
+  const strokeAssist = useEditorStore((state) => state.strokeAssist);
+  const strokeAssistAmount = useEditorStore((state) => state.strokeAssistAmount);
+  const setStrokeAssist = useEditorStore((state) => state.setStrokeAssist);
+  const setStrokeAssistAmount = useEditorStore((state) => state.setStrokeAssistAmount);
+  const brushSettings = useEditorStore((state) => state.brushSettings);
+  const setBrushSettings = useEditorStore((state) => state.setBrushSettings);
+  const symmetry = useEditorStore((state) => state.symmetry);
+  const setSymmetry = useEditorStore((state) => state.setSymmetry);
+  const setMeasurements = useEditorStore((state) => state.setMeasurements);
+  const setLookNotes = useEditorStore((state) => state.setLookNotes);
+  const selectionMask = useEditorStore((state) => state.selectionMask);
+  const color = useEditorStore((state) => state.color);
   const selectedText = documentState?.layers
     .flatMap((layer) => layer.objects)
     .find((object): object is TextObject => object.type === "text" && object.id === selectedObjectId);
   const perspective = documentState?.perspective;
   const brushLabel = isPaintBrushTool(tool)
-    ? BRUSHES[brushId]?.label ?? "Brush"
+    ? BRUSHES[brushId as keyof typeof BRUSHES]?.label ?? "Brush"
     : tool === "eraser"
-      ? BRUSHES[brushId]?.label ?? "Eraser"
+      ? BRUSHES[brushId as keyof typeof BRUSHES]?.label ?? "Eraser"
       : tool === "smudge"
         ? "Smear"
         : tool === "blur"
@@ -194,6 +224,214 @@ export function PropertiesPanel() {
             </div>
           </>
         ) : null}
+      </div>
+      <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+        <Label>Stroke assist</Label>
+        <div className="grid grid-cols-3 gap-1">
+          {(["off", "steady", "predictive"] as StrokeAssist[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`border px-1 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
+                strokeAssist === mode ? "border-[#1c1917] bg-white" : "border-[#e4d9cc]"
+              }`}
+              onClick={() => setStrokeAssist(mode)}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+        <Slider
+          min={0}
+          max={1}
+          step={0.01}
+          value={[strokeAssistAmount]}
+          onValueChange={(value) => {
+            const next = Array.isArray(value) ? value[0] : value;
+            setStrokeAssistAmount(next ?? strokeAssistAmount);
+          }}
+        />
+      </div>
+      <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+        <Label>Brush spacing · {brushSettings.spacing.toFixed(2)}</Label>
+        <Slider min={0.08} max={0.8} step={0.01} value={[brushSettings.spacing]} onValueChange={(value) => setBrushSettings({ spacing: (Array.isArray(value) ? value[0] : value) ?? brushSettings.spacing })} />
+        <Label>Flow · {Math.round(brushSettings.flow * 100)}%</Label>
+        <Slider min={0.1} max={1} step={0.01} value={[brushSettings.flow]} onValueChange={(value) => setBrushSettings({ flow: (Array.isArray(value) ? value[0] : value) ?? brushSettings.flow })} />
+        <Label>Taper · {Math.round(brushSettings.taper * 100)}%</Label>
+        <Slider min={0} max={0.6} step={0.01} value={[brushSettings.taper]} onValueChange={(value) => setBrushSettings({ taper: (Array.isArray(value) ? value[0] : value) ?? brushSettings.taper })} />
+        <Label>Grain · {Math.round(brushSettings.grain * 100)}%</Label>
+        <Slider min={0} max={1} step={0.01} value={[brushSettings.grain]} onValueChange={(value) => setBrushSettings({ grain: (Array.isArray(value) ? value[0] : value) ?? brushSettings.grain })} />
+      </div>
+      {(tool === "fill" || tool === "lasso-fill") ? (
+        <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+          <Label>Fill</Label>
+          <div className="grid grid-cols-3 gap-1">
+            {(["solid", "linear", "radial"] as FillKind[]).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className={`border px-1 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
+                  fillKind === kind ? "border-[#1c1917] bg-white" : "border-[#e4d9cc]"
+                }`}
+                onClick={() => setFillKind(kind)}
+              >
+                {kind}
+              </button>
+            ))}
+          </div>
+          <Label>Tolerance · {fillTolerance}</Label>
+          <Slider min={1} max={255} step={1} value={[fillTolerance]} onValueChange={(value) => setFillTolerance((Array.isArray(value) ? value[0] : value) ?? fillTolerance)} />
+          <Label>Gap close · {fillGapClose}</Label>
+          <Slider min={0} max={12} step={1} value={[fillGapClose]} onValueChange={(value) => setFillGapClose((Array.isArray(value) ? value[0] : value) ?? fillGapClose)} />
+          <Button variant={fillSampleAll ? "default" : "outline"} size="sm" className="w-full" onClick={() => setFillSampleAll(!fillSampleAll)}>
+            {fillSampleAll ? "Sample all layers" : "Sample active layer"}
+          </Button>
+        </div>
+      ) : null}
+      {(tool === "lasso" || tool === "select-rect" || tool === "wand" || selectionMask) ? (
+        <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+          <Label>Selection</Label>
+          <div className="grid grid-cols-3 gap-1">
+            {(["replace", "add", "subtract"] as SelectionCombine[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`border px-1 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
+                  selectionCombine === mode ? "border-[#1c1917] bg-white" : "border-[#e4d9cc]"
+                }`}
+                onClick={() => setSelectionCombine(mode)}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+          {tool === "wand" ? (
+            <>
+              <Label>Wand tolerance · {wandTolerance}</Label>
+              <Slider min={1} max={128} step={1} value={[wandTolerance]} onValueChange={(value) => setWandTolerance((Array.isArray(value) ? value[0] : value) ?? wandTolerance)} />
+            </>
+          ) : null}
+          <div className="grid grid-cols-2 gap-1">
+            <Button variant="outline" size="sm" onClick={invertSelection}>Invert</Button>
+            <Button variant="outline" size="sm" onClick={clearSelection}>Deselect</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="col-span-2"
+              disabled={!selectionMask || !documentState}
+              onClick={async () => {
+                const store = useEditorStore.getState();
+                if (!store.document || !store.selectionMask || !store.project) {
+                  return;
+                }
+                const outline = selectionOutline(store.selectionMask, store.document.width, store.document.height);
+                if (outline.length < 2) {
+                  return;
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = store.document.width;
+                canvas.height = store.document.height;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                  return;
+                }
+                drawVariableStroke(
+                  ctx,
+                  outline.map((point) => ({ ...point, pressure: 0.8 })),
+                  store.strokeWidth,
+                  color,
+                  store.opacity,
+                  "source-over",
+                  store.brushId,
+                  false,
+                  store.customBrushes,
+                  store.brushSettings,
+                );
+                const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+                if (!blob) {
+                  return;
+                }
+                const asset = await getPersistence().saveAsset(
+                  {
+                    id: createId(),
+                    projectId: store.project.id,
+                    name: "Outline",
+                    mimeType: "image/png",
+                    width: canvas.width,
+                    height: canvas.height,
+                    src: "",
+                    createdAt: nowIso(),
+                  },
+                  blob,
+                );
+                store.upsertAsset(asset);
+                store.addImage({
+                  id: createId(),
+                  type: "image",
+                  assetId: asset.id,
+                  kind: "selection",
+                  x: 0,
+                  y: 0,
+                  width: canvas.width,
+                  height: canvas.height,
+                  rotation: 0,
+                  opacity: 1,
+                  locked: false,
+                });
+              }}
+            >
+              Draw outline
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {symmetry.mode !== "off" ? (
+        <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+          <Label>Symmetry origin</Label>
+          <Slider min={0} max={documentState?.width ?? 1200} step={1} value={[symmetry.originX]} onValueChange={(value) => setSymmetry({ originX: (Array.isArray(value) ? value[0] : value) ?? symmetry.originX })} />
+          <Slider min={0} max={documentState?.height ?? 1600} step={1} value={[symmetry.originY]} onValueChange={(value) => setSymmetry({ originY: (Array.isArray(value) ? value[0] : value) ?? symmetry.originY })} />
+          {symmetry.mode === "free" ? (
+            <>
+              <Label>Angle · {Math.round(symmetry.angle)}°</Label>
+              <Slider min={0} max={180} step={1} value={[symmetry.angle]} onValueChange={(value) => setSymmetry({ angle: (Array.isArray(value) ? value[0] : value) ?? symmetry.angle })} />
+            </>
+          ) : null}
+          {symmetry.mode === "radial" ? (
+            <>
+              <Label>Sectors · {symmetry.sectors}</Label>
+              <Slider min={2} max={16} step={1} value={[symmetry.sectors]} onValueChange={(value) => setSymmetry({ sectors: (Array.isArray(value) ? value[0] : value) ?? symmetry.sectors })} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+        <Label>Fashion guides</Label>
+        <Button
+          variant={documentState?.measurements?.visible ? "default" : "outline"}
+          size="sm"
+          className="w-full"
+          onClick={() => setMeasurements({ visible: !documentState?.measurements?.visible })}
+        >
+          {documentState?.measurements?.visible ? "Hide measurements" : "Show measurements"}
+        </Button>
+        {documentState?.measurements?.visible ? (
+          <>
+            <Label>Bust</Label>
+            <Slider min={0} max={documentState.height} step={1} value={[documentState.measurements.bust]} onValueChange={(value) => setMeasurements({ bust: (Array.isArray(value) ? value[0] : value) ?? documentState.measurements!.bust })} />
+            <Label>Waist</Label>
+            <Slider min={0} max={documentState.height} step={1} value={[documentState.measurements.waist]} onValueChange={(value) => setMeasurements({ waist: (Array.isArray(value) ? value[0] : value) ?? documentState.measurements!.waist })} />
+            <Label>Hip</Label>
+            <Slider min={0} max={documentState.height} step={1} value={[documentState.measurements.hip]} onValueChange={(value) => setMeasurements({ hip: (Array.isArray(value) ? value[0] : value) ?? documentState.measurements!.hip })} />
+            <Label>Hem</Label>
+            <Slider min={0} max={documentState.height} step={1} value={[documentState.measurements.hem]} onValueChange={(value) => setMeasurements({ hem: (Array.isArray(value) ? value[0] : value) ?? documentState.measurements!.hem })} />
+          </>
+        ) : null}
+        <Label>Look notes</Label>
+        <textarea
+          className="min-h-20 w-full border border-[#e4d9cc] bg-white p-2 text-xs"
+          defaultValue={documentState?.lookNotes ?? ""}
+          onBlur={(event) => setLookNotes(event.target.value)}
+        />
       </div>
       <div className="space-y-2">
         <Label>Stroke width · {Math.round(strokeWidth)}</Label>
