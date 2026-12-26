@@ -1,6 +1,6 @@
 import type { BrushId, BrushSettings, CustomBrush, DrawingTool, StrokeTool } from "@/types/studio";
 
-export type BrushTip = "round" | "chisel" | "flat" | "air";
+export type BrushTip = "round" | "chisel" | "flat" | "air" | "hair" | "square";
 
 export const DEFAULT_BRUSH_SETTINGS: BrushSettings = {
   spacing: 0.32,
@@ -43,6 +43,7 @@ function style(
   blur: number,
   grain: boolean,
   tip: BrushTip = "round",
+  settings?: Partial<BrushSettings>,
 ): BrushStyle {
   return {
     id,
@@ -56,7 +57,8 @@ function style(
     settings: {
       ...DEFAULT_BRUSH_SETTINGS,
       grain: grain ? 0.55 : 0.12,
-      spacing: tip === "air" ? 0.28 : tip === "round" ? 0.22 : 0.38,
+      spacing: tip === "air" ? 0.28 : tip === "hair" ? 0.16 : tip === "round" ? 0.22 : 0.38,
+      ...settings,
     },
   };
 }
@@ -78,6 +80,18 @@ export const BRUSHES: Record<BrushId, BrushStyle> = {
   "marker-chisel": style("marker-chisel", "Chisel Marker", 1.7, 0.68, 0.78, 0, false, "chisel"),
   "marker-broad": style("marker-broad", "Broad Nib", 2.1, 0.66, 0.82, 0, false, "flat"),
   "marker-soft": style("marker-soft", "Soft Brush", 1.6, 0.58, 0.4, 1.2, false),
+  "soft-hair": style("soft-hair", "Soft Hair", 1.35, 0.7, 0.08, 0.7, false, "hair", {
+    spacing: 0.14,
+    flow: 0.86,
+    taper: 0.42,
+    grain: 0.08,
+  }),
+  "flow-hair": style("flow-hair", "Flow Hair", 1.55, 0.36, 0.12, 1.2, false, "hair", {
+    spacing: 0.18,
+    flow: 0.4,
+    taper: 0.28,
+    grain: 0.05,
+  }),
   chisel: style("chisel", "Chisel-Tip Pen", 1.35, 0.96, 0.5, 0, false, "chisel"),
   paintbrush: style("paintbrush", "Paintbrush", 1.8, 0.92, 0.18, 0.4, false),
   acrylic: style("acrylic", "Synthetic Acrylic", 1.9, 0.96, 0.22, 0.2, true, "flat"),
@@ -91,7 +105,25 @@ export const BRUSHES: Record<BrushId, BrushStyle> = {
   "color-builder": style("color-builder", "Color Builder", 2.2, 0.18, 0.24, 4, false, "air"),
   "hard-eraser": style("hard-eraser", "Hard Eraser", 1.2, 1, 0.2, 0, false),
   "soft-eraser": style("soft-eraser", "Soft Eraser", 1.8, 0.7, 0.18, 6, false, "air"),
+  "cashmere-eraser": style("cashmere-eraser", "Cashmere Eraser", 2.15, 0.4, 0.14, 9, false, "air", {
+    spacing: 0.24,
+    flow: 0.52,
+    taper: 0.08,
+    grain: 0.06,
+  }),
+  "square-eraser": style("square-eraser", "Square Eraser", 1.35, 1, 0.35, 0, false, "square", {
+    spacing: 0.42,
+    flow: 1,
+    taper: 0,
+    grain: 0.04,
+  }),
   "textured-eraser": style("textured-eraser", "Textured Eraser", 1.5, 0.82, 0.24, 0.4, true),
+  "kneaded-eraser": style("kneaded-eraser", "Kneaded Eraser", 1.7, 0.58, 0.2, 2.2, true, "round", {
+    spacing: 0.26,
+    flow: 0.7,
+    taper: 0.1,
+    grain: 0.48,
+  }),
 };
 
 export const BRUSH_SETS: BrushSet[] = [
@@ -111,6 +143,16 @@ export const BRUSH_SETS: BrushSet[] = [
       { id: "acrylic", label: "Synthetic Acrylic", brush: "acrylic", tool: "brush" },
       { id: "oil", label: "Synthetic Oil", brush: "oil", tool: "brush" },
       { id: "color-builder", label: "Color Builder", brush: "color-builder", tool: "brush" },
+      { id: "cashmere-eraser", label: "Cashmere Eraser", brush: "cashmere-eraser", tool: "eraser" },
+      { id: "textured-eraser", label: "Textured Eraser", brush: "textured-eraser", tool: "eraser" },
+    ],
+  },
+  {
+    id: "hair",
+    label: "Hair",
+    items: [
+      { id: "soft-hair", label: "Soft Hair", brush: "soft-hair", tool: "brush" },
+      { id: "flow-hair", label: "Flow Hair", brush: "flow-hair", tool: "brush" },
     ],
   },
   {
@@ -144,6 +186,7 @@ export const BRUSH_SETS: BrushSet[] = [
     items: [
       { id: "liner", label: "Liner", brush: "liner", tool: "liner" },
       { id: "wash", label: "Wash", brush: "wash", tool: "wash" },
+      { id: "square-eraser", label: "Square Eraser", brush: "square-eraser", tool: "eraser" },
     ],
   },
   {
@@ -155,7 +198,10 @@ export const BRUSH_SETS: BrushSet[] = [
       { id: "sharpen", label: "Sharpen", tool: "sharpen" },
       { id: "hard-eraser", label: "Hard Eraser", brush: "hard-eraser", tool: "eraser" },
       { id: "soft-eraser", label: "Soft Eraser", brush: "soft-eraser", tool: "eraser" },
+      { id: "cashmere-eraser", label: "Cashmere Eraser", brush: "cashmere-eraser", tool: "eraser" },
+      { id: "square-eraser", label: "Square Eraser", brush: "square-eraser", tool: "eraser" },
       { id: "textured-eraser", label: "Textured Eraser", brush: "textured-eraser", tool: "eraser" },
+      { id: "kneaded-eraser", label: "Kneaded Eraser", brush: "kneaded-eraser", tool: "eraser" },
     ],
   },
 ];

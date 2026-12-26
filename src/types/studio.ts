@@ -66,6 +66,8 @@ export type BrushId =
   | "marker-chisel"
   | "marker-broad"
   | "marker-soft"
+  | "soft-hair"
+  | "flow-hair"
   | "chisel"
   | "paintbrush"
   | "acrylic"
@@ -79,7 +81,10 @@ export type BrushId =
   | "color-builder"
   | "hard-eraser"
   | "soft-eraser"
-  | "textured-eraser";
+  | "cashmere-eraser"
+  | "square-eraser"
+  | "textured-eraser"
+  | "kneaded-eraser";
 
 export const LAYER_BLEND_MODES = [
   "normal",

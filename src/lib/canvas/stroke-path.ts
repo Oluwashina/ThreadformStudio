@@ -90,6 +90,24 @@ function paintRibbon(
       ctx.fillRect(-width / 2, -width / 7, width, Math.max(1.2, width / 3.4));
     } else if (style.tip === "flat") {
       ctx.fillRect(-width / 2, -width / 5, width, Math.max(1.4, width / 2.4));
+    } else if (style.tip === "square") {
+      ctx.fillRect(-width / 2, -width / 2, width, width);
+    } else if (style.tip === "hair") {
+      const strands = style.id === "flow-hair" ? 5 : 8;
+      const spread = width * (style.id === "flow-hair" ? 0.62 : 0.78);
+      const strandWidth = Math.max(0.55, width * (style.id === "flow-hair" ? 0.07 : 0.09));
+      ctx.lineCap = "round";
+      ctx.lineWidth = strandWidth;
+      for (let strand = 0; strand < strands; strand += 1) {
+        const offset = (strand / (strands - 1) - 0.5) * spread;
+        const wave = Math.sin(point.x * 0.11 + point.y * 0.07 + strand * 1.7) * width * 0.05;
+        ctx.globalAlpha = 0.28 + (1 - Math.abs(offset) / Math.max(1, spread / 2)) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(-width * 0.18, offset + wave);
+        ctx.lineTo(width * 0.22, offset - wave * 0.4);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     } else {
       ctx.beginPath();
       ctx.arc(0, 0, width / 2, 0, Math.PI * 2);

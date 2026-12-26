@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { brushForDrawingTool, DEFAULT_BRUSH_SETTINGS } from "@/lib/canvas/brushes";
+import { BRUSHES, brushForDrawingTool, DEFAULT_BRUSH_SETTINGS } from "@/lib/canvas/brushes";
 import { loadCustomBrushes, saveCustomBrushes } from "@/lib/canvas/custom-brushes";
 import { normalizeAdjustments } from "@/lib/canvas/adjustments";
 import { cloneDocument, createLayer, isBlendMode } from "@/lib/canvas/defaults";
@@ -334,11 +334,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setBrush: (brushId, tool = "brush") => {
     const custom = get().customBrushes.find((brush) => brush.id === brushId);
+    const builtIn = brushId in BRUSHES ? BRUSHES[brushId as keyof typeof BRUSHES] : null;
     set({
       brushId,
       tool,
       selectedObjectId: null,
-      brushSettings: custom ? { ...custom.settings } : get().brushSettings,
+      brushSettings: custom ? { ...custom.settings } : builtIn ? { ...builtIn.settings } : get().brushSettings,
     });
   },
   setSecondaryColor: (color) => set({ secondaryColor: normalizeHex(color) ?? color }),
