@@ -3,34 +3,25 @@
 import {
   Blend,
   Circle,
-  Droplets,
   Eraser,
   Hand,
-  Highlighter,
   Minus,
   MousePointer2,
   Paintbrush,
   PaintBucket,
-  PenLine,
-  Pencil,
-  PenTool,
   Pipette,
   Square,
   Type,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
 import { useEditorStore } from "@/stores/editor-store";
 import type { DrawingTool } from "@/types/studio";
 
-const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
+const TOOLS: { id: DrawingTool; label: string; icon: typeof Paintbrush }[] = [
   { id: "select", label: "Select", icon: MousePointer2 },
   { id: "pan", label: "Pan", icon: Hand },
-  { id: "pencil", label: "Pencil", icon: Pencil },
-  { id: "brush", label: "Marker", icon: Paintbrush },
-  { id: "pen", label: "Ink", icon: PenLine },
-  { id: "liner", label: "Liner", icon: PenTool },
-  { id: "charcoal", label: "Charcoal", icon: Highlighter },
-  { id: "wash", label: "Wash", icon: Droplets },
+  { id: "brush", label: "Brush", icon: Paintbrush },
   { id: "smudge", label: "Smudge", icon: Blend },
   { id: "eraser", label: "Eraser", icon: Eraser },
   { id: "line", label: "Line", icon: Minus },
@@ -43,6 +34,7 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Pencil }[] = [
 
 export function LeftToolbar({ orientation = "vertical" }: { orientation?: "vertical" | "horizontal" }) {
   const tool = useEditorStore((state) => state.tool);
+  const brushId = useEditorStore((state) => state.brushId);
   const setTool = useEditorStore((state) => state.setTool);
   const color = useEditorStore((state) => state.color);
   const setColor = useEditorStore((state) => state.setColor);
@@ -96,15 +88,19 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
       ) : null}
       {TOOLS.map((item) => {
         const Icon = item.icon;
-        const active = tool === item.id;
+        const active =
+          tool === item.id ||
+          (item.id === "brush" && isPaintBrushTool(tool)) ||
+          (item.id === "smudge" && isBlendTool(tool));
+        const label = item.id === "brush" ? BRUSHES[brushId]?.label ?? item.label : item.label;
         return (
           <Button
             key={item.id}
             variant={active ? "default" : "ghost"}
             size="icon"
             className="size-10 shrink-0"
-            aria-label={item.label}
-            title={item.label}
+            aria-label={label}
+            title={label}
             onClick={() => setTool(item.id)}
           >
             <Icon />

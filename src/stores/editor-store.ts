@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { brushForDrawingTool } from "@/lib/canvas/brushes";
 import { cloneDocument, createLayer } from "@/lib/canvas/defaults";
 import { defaultVanishingPoints, normalizePerspective } from "@/lib/canvas/perspective";
 import { mirroredShapes, mirroredStrokes, type SymmetryMode } from "@/lib/canvas/symmetry";
@@ -9,6 +10,7 @@ import type {
   CanvasDocument,
   CanvasObject,
   DesignVariation,
+  BrushId,
   DrawingTool,
   ImageObject,
   Layer,
@@ -34,6 +36,7 @@ interface EditorState {
   assets: Record<string, AssetRecord>;
   palettes: Palette[];
   tool: DrawingTool;
+  brushId: BrushId;
   color: string;
   strokeWidth: number;
   opacity: number;
@@ -67,6 +70,7 @@ interface EditorState {
   }) => void;
   reset: () => void;
   setTool: (tool: DrawingTool) => void;
+  setBrush: (brushId: BrushId, tool?: DrawingTool) => void;
   setColor: (color: string) => void;
   setStrokeWidth: (width: number) => void;
   setOpacity: (opacity: number) => void;
@@ -161,6 +165,7 @@ const initialState = {
   assets: {} as Record<string, AssetRecord>,
   palettes: [] as Palette[],
   tool: "brush" as DrawingTool,
+  brushId: "marker" as BrushId,
   color: "#1c1917",
   strokeWidth: 4,
   opacity: 1,
@@ -212,12 +217,25 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       canvasFlipped: false,
       symmetry: "off",
       editingTextId: null,
+      brushId: "marker",
+      tool: "brush",
     });
   },
 
   reset: () => set({ ...initialState }),
 
-  setTool: (tool) => set({ tool, selectedObjectId: tool === "select" ? get().selectedObjectId : null }),
+  setTool: (tool) =>
+    set({
+      tool,
+      brushId: brushForDrawingTool(tool, get().brushId),
+      selectedObjectId: tool === "select" ? get().selectedObjectId : null,
+    }),
+  setBrush: (brushId, tool = "brush") =>
+    set({
+      brushId,
+      tool,
+      selectedObjectId: null,
+    }),
   setColor: (color) => {
     const next = normalizeHex(color) ?? color;
     const recentColors = [next, ...get().recentColors.filter((item) => item !== next)].slice(0, 12);

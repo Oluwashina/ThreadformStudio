@@ -16,7 +16,7 @@ import Konva from "konva";
 import { CanvasImage } from "@/components/editor/canvas-image";
 import { LayerClipMask } from "@/components/editor/layer-clip-mask";
 import { artboardView } from "@/lib/canvas/artboard-view";
-import { brushForTool } from "@/lib/canvas/brushes";
+import { brushForStroke, isBlendTool } from "@/lib/canvas/brushes";
 import { colorDropFill } from "@/lib/canvas/color-drop";
 import { maskBlobToLayer, renderLayerMask } from "@/lib/canvas/layer-mask";
 import {
@@ -27,7 +27,7 @@ import {
   snapStrokeToPerspective,
 } from "@/lib/canvas/perspective";
 import { recognizeQuickShape, type QuickShape } from "@/lib/canvas/quick-shape";
-import { canvasToPngBlob, clipCanvasToMask, smudgeAlongStroke } from "@/lib/canvas/smudge";
+import { blurAlongStroke, canvasToPngBlob, clipCanvasToMask, sharpenAlongStroke, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { registerStage } from "@/lib/canvas/stage-registry";
 import { drawVariableStroke, konvaRawContext, smoothStroke } from "@/lib/canvas/stroke-path";
 import { mirroredFillPoints, mirroredPoints, mirroredShapes } from "@/lib/canvas/symmetry";
@@ -101,7 +101,9 @@ function drawStrokeSet(
       tool === "eraser" ? "#000000" : color,
       tool === "eraser" ? 1 : opacity,
       tool === "eraser" ? "destination-out" : "source-over",
-      tool === "eraser" ? "marker" : brushForTool(tool),
+      tool === "eraser"
+        ? brushForStroke({ tool, brush: useEditorStore.getState().brushId })
+        : useEditorStore.getState().brushId,
       alphaLocked,
     );
   }
@@ -379,7 +381,7 @@ export function CanvasStage() {
   const scheduleQuickShape = () => {
     clearHoldTimer();
     const currentTool = useEditorStore.getState().tool;
-    if (currentTool === "eraser" || currentTool === "smudge" || currentTool === "line") {
+    if (currentTool === "eraser" || isBlendTool(currentTool) || currentTool === "line") {
       return;
     }
     holdTimerRef.current = window.setTimeout(() => {
@@ -416,11 +418,12 @@ export function CanvasStage() {
     }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
-    smudgeAlongStroke(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
     const store = useEditorStore.getState();
+    const applyBlend = store.tool === "blur" ? blurAlongStroke : store.tool === "sharpen" ? sharpenAlongStroke : smudgeAlongStroke;
+    applyBlend(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
     if (store.document) {
       for (const mirrored of mirroredPoints(pointsRef.current, store.symmetry, store.document.width, store.document.height)) {
-        smudgeAlongStroke(canvas, mirrored, Math.max(6, strokeWidth * 1.4), opacity);
+        applyBlend(canvas, mirrored, Math.max(6, strokeWidth * 1.4), opacity);
       }
     }
     if (activeLayerAlphaLocked()) {
@@ -469,7 +472,7 @@ export function CanvasStage() {
     drawingRef.current = false;
     clearHoldTimer();
 
-    if (useEditorStore.getState().tool === "smudge") {
+    if (isBlendTool(useEditorStore.getState().tool)) {
       const layerId = useEditorStore.getState().activeLayerId;
       const project = useEditorStore.getState().project;
       const documentNow = useEditorStore.getState().document;
@@ -496,9 +499,11 @@ export function CanvasStage() {
             return;
           }
           commitContext.drawImage(source, 0, 0);
-          smudgeAlongStroke(commit, strokePoints, radius, strength);
+          const blendTool = useEditorStore.getState().tool;
+          const applyBlend = blendTool === "blur" ? blurAlongStroke : blendTool === "sharpen" ? sharpenAlongStroke : smudgeAlongStroke;
+          applyBlend(commit, strokePoints, radius, strength);
           for (const mirrored of mirroredPoints(strokePoints, useEditorStore.getState().symmetry, documentNow.width, documentNow.height)) {
-            smudgeAlongStroke(commit, mirrored, radius, strength);
+            applyBlend(commit, mirrored, radius, strength);
           }
           if (alphaLocked) {
             clipCanvasToMask(commit, source);
@@ -578,6 +583,7 @@ export function CanvasStage() {
           id: createId(),
           type: "stroke",
           tool: currentTool,
+          brush: currentTool === "eraser" ? useEditorStore.getState().brushId : useEditorStore.getState().brushId,
           color,
           strokeWidth,
           opacity,
@@ -966,7 +972,7 @@ export function CanvasStage() {
       return;
     }
 
-    if (currentTool === "smudge") {
+    if (isBlendTool(currentTool)) {
       drawingRef.current = true;
       lastSampleRef.current = { x: event.clientX, y: event.clientY };
       rawPointsRef.current = [point];
@@ -1096,7 +1102,7 @@ export function CanvasStage() {
       return;
     }
 
-    if (currentTool === "rect" || currentTool === "ellipse" || currentTool === "line") {
+    if (currentTool === "rect" || currentTool === "ellipse") {
       drawingRef.current = true;
       shapeStartRef.current = { x: point.x, y: point.y };
       const content = activeLayerContent();
@@ -1256,7 +1262,7 @@ export function CanvasStage() {
         continue;
       }
 
-      if (useEditorStore.getState().tool === "smudge") {
+      if (isBlendTool(useEditorStore.getState().tool)) {
         const last = rawPointsRef.current[rawPointsRef.current.length - 1];
         if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.4) {
           continue;
@@ -1785,7 +1791,7 @@ function StrokeNode({
             object.tool === "eraser" ? "#000000" : object.color,
             object.tool === "eraser" ? 1 : object.opacity,
             object.tool === "eraser" ? "destination-out" : "source-over",
-            object.tool === "eraser" ? "marker" : brushForTool(object.tool),
+            brushForStroke(object),
             Boolean(object.alphaLocked),
           );
         }}

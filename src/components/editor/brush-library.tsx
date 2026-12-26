@@ -1,11 +1,21 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { BRUSH_LIBRARY, BRUSHES } from "@/lib/canvas/brushes";
+import { useEffect, useRef, useState } from "react";
+import { BRUSH_SETS } from "@/lib/canvas/brushes";
+import { blurAlongStroke, sharpenAlongStroke, smudgeAlongStroke } from "@/lib/canvas/smudge";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { useEditorStore } from "@/stores/editor-store";
+import type { BrushId, DrawingTool } from "@/types/studio";
 
-function BrushPreview({ brush, color }: { brush: (typeof BRUSH_LIBRARY)[number]["brush"]; color: string }) {
+function BrushPreview({
+  brush,
+  tool,
+  color,
+}: {
+  brush?: BrushId;
+  tool: DrawingTool;
+  color: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -20,10 +30,30 @@ function BrushPreview({ brush, color }: { brush: (typeof BRUSH_LIBRARY)[number][
       y: 22 + Math.sin(index / 2.4) * 8,
       pressure: 0.35 + (index / 17) * 0.6,
     }));
-    drawVariableStroke(ctx, points, 7, color, 1, "source-over", brush);
-  }, [brush, color]);
 
-  return <canvas ref={canvasRef} width={140} height={44} className="h-11 w-full" />;
+    if (tool === "smudge" || tool === "blur" || tool === "sharpen") {
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(8, 10, 124, 24);
+      ctx.globalAlpha = 1;
+      const apply = tool === "blur" ? blurAlongStroke : tool === "sharpen" ? sharpenAlongStroke : smudgeAlongStroke;
+      apply(canvas, points, 10, 0.7);
+      return;
+    }
+
+    if (tool === "eraser" && brush) {
+      ctx.fillStyle = color;
+      ctx.fillRect(8, 12, 124, 20);
+      drawVariableStroke(ctx, points, 8, "#000000", 1, "destination-out", brush);
+      return;
+    }
+
+    if (brush) {
+      drawVariableStroke(ctx, points, 7, color, 1, "source-over", brush);
+    }
+  }, [brush, color, tool]);
+
+  return <canvas ref={canvasRef} width={140} height={44} className="h-10 w-full" />;
 }
 
 const SYMMETRY_OPTIONS = [
@@ -35,20 +65,24 @@ const SYMMETRY_OPTIONS = [
 
 export function BrushLibrary() {
   const tool = useEditorStore((state) => state.tool);
+  const brushId = useEditorStore((state) => state.brushId);
   const color = useEditorStore((state) => state.color);
+  const setBrush = useEditorStore((state) => state.setBrush);
   const setTool = useEditorStore((state) => state.setTool);
   const symmetry = useEditorStore((state) => state.symmetry);
   const setSymmetry = useEditorStore((state) => state.setSymmetry);
+  const [setId, setSetId] = useState(BRUSH_SETS[0].id);
+  const activeSet = BRUSH_SETS.find((set) => set.id === setId) ?? BRUSH_SETS[0];
 
   return (
     <section className="space-y-3">
       <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Brush library</h2>
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-2 gap-1">
         {SYMMETRY_OPTIONS.map((option) => (
           <button
             key={option.id}
             type="button"
-            className={`border px-1 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
+            className={`border px-2 py-1.5 text-[10px] tracking-[0.12em] uppercase ${
               symmetry === option.id ? "border-[#1c1917] bg-white text-[#1c1917]" : "border-[#e4d9cc] bg-[#fbf7f1] text-[#6f675e]"
             }`}
             onClick={() => setSymmetry(option.id)}
@@ -57,21 +91,40 @@ export function BrushLibrary() {
           </button>
         ))}
       </div>
-      <div className="space-y-2">
-        {BRUSH_LIBRARY.map((item) => {
-          const active = tool === item.tool;
+      <div className="flex flex-wrap gap-1">
+        {BRUSH_SETS.map((set) => (
+          <button
+            key={set.id}
+            type="button"
+            className={`shrink-0 border px-2 py-1 text-[10px] tracking-[0.12em] uppercase ${
+              activeSet.id === set.id ? "border-[#1c1917] bg-white text-[#1c1917]" : "border-[#e4d9cc] bg-[#fbf7f1] text-[#6f675e]"
+            }`}
+            onClick={() => setSetId(set.id)}
+          >
+            {set.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-2">
+        {activeSet.items.map((item) => {
+          const active = item.brush
+            ? brushId === item.brush && (item.tool === "eraser" ? tool === "eraser" : tool !== "eraser")
+            : tool === item.tool;
           return (
             <button
-              key={item.tool}
+              key={item.id}
               type="button"
               className={`w-full border px-2 py-2 text-left ${active ? "border-[#1c1917] bg-white" : "border-[#e4d9cc] bg-[#fbf7f1]"}`}
-              onClick={() => setTool(item.tool)}
+              onClick={() => {
+                if (item.brush) {
+                  setBrush(item.brush, item.tool);
+                  return;
+                }
+                setTool(item.tool);
+              }}
             >
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-[#1c1917]">{BRUSHES[item.brush].label}</p>
-                <p className="text-[10px] tracking-[0.16em] text-[#8a8178] uppercase">{item.brush}</p>
-              </div>
-              <BrushPreview brush={item.brush} color={color} />
+              <p className="truncate text-sm text-[#1c1917]">{item.label}</p>
+              <BrushPreview brush={item.brush} tool={item.tool} color={color} />
             </button>
           );
         })}

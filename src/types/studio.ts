@@ -34,13 +34,45 @@ export type DrawingTool =
   | "fill"
   | "wash"
   | "smudge"
+  | "blur"
+  | "sharpen"
   | "text";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
 export type StrokeTool = "pencil" | "brush" | "pen" | "liner" | "charcoal" | "wash" | "eraser" | "line";
 
-export type BrushId = "pencil" | "ink" | "liner" | "marker" | "charcoal" | "wash";
+export type BrushId =
+  | "pencil"
+  | "primary-pencil"
+  | "ink"
+  | "liner"
+  | "technical"
+  | "fountain"
+  | "ballpoint"
+  | "felt"
+  | "tattoo"
+  | "marker"
+  | "vintage-marker"
+  | "marker-fine"
+  | "marker-bullet"
+  | "marker-chisel"
+  | "marker-broad"
+  | "marker-soft"
+  | "chisel"
+  | "paintbrush"
+  | "acrylic"
+  | "oil"
+  | "airbrush"
+  | "flow-airbrush"
+  | "charcoal"
+  | "pastel"
+  | "wash"
+  | "watercolor"
+  | "color-builder"
+  | "hard-eraser"
+  | "soft-eraser"
+  | "textured-eraser";
 
 export type LayerBlendMode = "normal" | "multiply";
 
@@ -54,6 +86,7 @@ export interface StrokeObject {
   id: string;
   type: "stroke";
   tool: StrokeTool;
+  brush?: BrushId;
   color: string;
   strokeWidth: number;
   opacity: number;

@@ -69,28 +69,80 @@ function paintRibbon(
 ): void {
   ctx.fillStyle = color;
   ctx.strokeStyle = color;
-  ctx.lineCap = style.id === "marker" ? "butt" : "round";
+  ctx.lineCap = style.tip === "flat" || style.id === "marker" ? "butt" : "round";
   ctx.lineJoin = "round";
 
+  const stampTip = (point: StrokePoint, angle: number) => {
+    const width = pressureWidth(baseWidth, brushPressure(point.pressure, style));
+    ctx.save();
+    ctx.translate(point.x, point.y);
+    ctx.rotate(angle);
+    if (style.tip === "air") {
+      const radius = width / 2;
+      for (let ring = 4; ring >= 1; ring -= 1) {
+        ctx.globalAlpha = 0.08 + (5 - ring) * 0.05;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * (ring / 4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style.tip === "chisel") {
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-width / 2, -width / 7, width, Math.max(1.2, width / 3.4));
+    } else if (style.tip === "flat") {
+      ctx.fillRect(-width / 2, -width / 5, width, Math.max(1.4, width / 2.4));
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, width / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = color;
+  };
+
   if (points.length === 1) {
-    const radius = pressureWidth(baseWidth, brushPressure(points[0].pressure, style)) / 2;
-    ctx.beginPath();
-    ctx.arc(points[0].x, points[0].y, radius, 0, Math.PI * 2);
-    ctx.fill();
+    stampTip(points[0], 0);
     return;
   }
 
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const start = points[index];
-    const end = points[index + 1];
-    ctx.lineWidth = Math.max(
-      pressureWidth(baseWidth, brushPressure(start.pressure, style)),
-      pressureWidth(baseWidth, brushPressure(end.pressure, style)),
-    );
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
+  if (style.tip === "round") {
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const start = points[index];
+      const end = points[index + 1];
+      ctx.lineWidth = Math.max(
+        pressureWidth(baseWidth, brushPressure(start.pressure, style)),
+        pressureWidth(baseWidth, brushPressure(end.pressure, style)),
+      );
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.stroke();
+    }
+  } else {
+    for (let index = 0; index < points.length; index += 1) {
+      const point = points[index];
+      const next = points[Math.min(points.length - 1, index + 1)];
+      const previous = points[Math.max(0, index - 1)];
+      const angle = Math.atan2(next.y - previous.y, next.x - previous.x);
+      const spacing = style.tip === "air" ? 0.28 : 0.38;
+      if (index === 0) {
+        stampTip(point, angle);
+        continue;
+      }
+      const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+      const width = pressureWidth(baseWidth, brushPressure(point.pressure, style));
+      const steps = Math.max(1, Math.ceil(distance / Math.max(1, width * spacing)));
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        stampTip(
+          {
+            x: previous.x + (point.x - previous.x) * t,
+            y: previous.y + (point.y - previous.y) * t,
+            pressure: previous.pressure + (point.pressure - previous.pressure) * t,
+          },
+          angle,
+        );
+      }
+    }
   }
 
   if (style.grain) {

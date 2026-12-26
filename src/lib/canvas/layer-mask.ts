@@ -1,4 +1,4 @@
-import { brushForTool } from "@/lib/canvas/brushes";
+import { brushForStroke } from "@/lib/canvas/brushes";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import type { AssetRecord, Layer, ShapeObject, TextObject } from "@/types/studio";
 
@@ -77,7 +77,7 @@ export async function renderLayerMask(
         object.tool === "eraser" ? "#000000" : object.color,
         object.tool === "eraser" ? 1 : object.opacity,
         object.tool === "eraser" ? "destination-out" : "source-over",
-        brushForTool(object.tool),
+        brushForStroke(object),
         Boolean(object.alphaLocked),
       );
       continue;

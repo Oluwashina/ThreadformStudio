@@ -1,4 +1,4 @@
-import { brushForTool } from "@/lib/canvas/brushes";
+import { brushForStroke } from "@/lib/canvas/brushes";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { normalizeHex } from "@/lib/color";
 import type { CanvasDocument, Layer, ShapeObject, StrokeObject } from "@/types/studio";
@@ -51,7 +51,7 @@ function drawBoundaries(ctx: CanvasRenderingContext2D, documentState: CanvasDocu
           ...object,
           strokeWidth: object.strokeWidth + GAP_CLOSE,
         };
-        drawVariableStroke(ctx, widened.points, widened.strokeWidth, "#000000", 1, "source-over", brushForTool(object.tool));
+        drawVariableStroke(ctx, widened.points, widened.strokeWidth, "#000000", 1, "source-over", brushForStroke(object));
       } else if (object.type === "shape") {
         strokeShape(ctx, object);
       }

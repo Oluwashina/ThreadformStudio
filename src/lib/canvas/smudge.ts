@@ -62,6 +62,105 @@ export function smudgeAlongStroke(
   }
 }
 
+function sampleNeighborhood(
+  source: HTMLCanvasElement,
+  x: number,
+  y: number,
+  radius: number,
+): ImageData | null {
+  const size = Math.max(2, Math.ceil(radius * 2));
+  const sample = document.createElement("canvas");
+  sample.width = size;
+  sample.height = size;
+  const sampleContext = sample.getContext("2d");
+  if (!sampleContext) {
+    return null;
+  }
+  sampleContext.drawImage(source, x - radius, y - radius, size, size, 0, 0, size, size);
+  return sampleContext.getImageData(0, 0, size, size);
+}
+
+export function blurAlongStroke(
+  canvas: HTMLCanvasElement,
+  points: StrokePoint[],
+  radius: number,
+  strength: number,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || points.length === 0) {
+    return;
+  }
+  const amount = Math.min(0.9, Math.max(0.18, strength));
+  for (const point of points) {
+    const sample = document.createElement("canvas");
+    const size = Math.max(2, Math.ceil(radius * 2));
+    sample.width = size;
+    sample.height = size;
+    const sampleContext = sample.getContext("2d");
+    if (!sampleContext) {
+      continue;
+    }
+    sampleContext.filter = `blur(${Math.max(1.5, radius * 0.28)}px)`;
+    sampleContext.drawImage(canvas, point.x - radius, point.y - radius, size, size, 0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = amount;
+    ctx.drawImage(sample, point.x - radius, point.y - radius);
+    ctx.restore();
+  }
+}
+
+export function sharpenAlongStroke(
+  canvas: HTMLCanvasElement,
+  points: StrokePoint[],
+  radius: number,
+  strength: number,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || points.length === 0) {
+    return;
+  }
+  const amount = Math.min(1.4, Math.max(0.25, strength));
+  for (const point of points) {
+    const original = sampleNeighborhood(canvas, point.x, point.y, radius);
+    if (!original) {
+      continue;
+    }
+    const blurredCanvas = document.createElement("canvas");
+    blurredCanvas.width = original.width;
+    blurredCanvas.height = original.height;
+    const blurredContext = blurredCanvas.getContext("2d");
+    if (!blurredContext) {
+      continue;
+    }
+    blurredContext.putImageData(original, 0, 0);
+    const blurred = sampleNeighborhood(blurredCanvas, radius, radius, radius);
+    if (!blurred) {
+      continue;
+    }
+    const next = ctx.createImageData(original.width, original.height);
+    for (let index = 0; index < original.data.length; index += 4) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        const value = original.data[index + channel] + (original.data[index + channel] - blurred.data[index + channel]) * amount;
+        next.data[index + channel] = Math.max(0, Math.min(255, value));
+      }
+      next.data[index + 3] = original.data[index + 3];
+    }
+    const stamp = document.createElement("canvas");
+    stamp.width = original.width;
+    stamp.height = original.height;
+    stamp.getContext("2d")?.putImageData(next, 0, 0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(stamp, point.x - radius, point.y - radius);
+    ctx.restore();
+  }
+}
+
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }

@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
+import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
 import { useEditorStore } from "@/stores/editor-store";
 import type { TextAlign, TextObject } from "@/types/studio";
 
@@ -32,6 +33,7 @@ export function PropertiesPanel() {
   const setBackground = useEditorStore((state) => state.setBackground);
   const zoom = useEditorStore((state) => state.zoom);
   const tool = useEditorStore((state) => state.tool);
+  const brushId = useEditorStore((state) => state.brushId);
   const selectedObjectId = useEditorStore((state) => state.selectedObjectId);
   const textSize = useEditorStore((state) => state.textSize);
   const textFont = useEditorStore((state) => state.textFont);
@@ -46,37 +48,32 @@ export function PropertiesPanel() {
     .flatMap((layer) => layer.objects)
     .find((object): object is TextObject => object.type === "text" && object.id === selectedObjectId);
   const perspective = documentState?.perspective;
-  const brushLabel =
-    tool === "pencil"
-      ? "Pencil"
-      : tool === "pen"
-        ? "Ink"
-        : tool === "liner"
-          ? "Liner"
-          : tool === "charcoal"
-            ? "Charcoal"
-            : tool === "wash"
-              ? "Wash"
-              : tool === "brush"
-                ? "Marker"
-                : tool === "smudge"
-                  ? "Smudge"
-                  : tool === "text"
-                    ? "Text"
-                    : tool === "line"
-                      ? "Line"
-                      : tool === "rect"
-                        ? "Rectangle"
-                        : tool === "ellipse"
-                          ? "Ellipse"
-                          : null;
+  const brushLabel = isPaintBrushTool(tool)
+    ? BRUSHES[brushId]?.label ?? "Brush"
+    : tool === "eraser"
+      ? BRUSHES[brushId]?.label ?? "Eraser"
+      : tool === "smudge"
+        ? "Smear"
+        : tool === "blur"
+          ? "Blur"
+          : tool === "sharpen"
+            ? "Sharpen"
+            : tool === "text"
+              ? "Text"
+              : tool === "line"
+                ? "Line"
+                : tool === "rect"
+                  ? "Rectangle"
+                  : tool === "ellipse"
+                    ? "Ellipse"
+                    : null;
 
   return (
     <section className="space-y-4">
       <h2 className="text-[11px] font-medium tracking-[0.18em] text-[#6f675e] uppercase">Canvas</h2>
       {brushLabel ? (
         <p className="text-xs text-[#6f675e]">
-          {tool === "smudge" || tool === "text" || tool === "line" || tool === "rect" || tool === "ellipse"
+          {isBlendTool(tool) || tool === "eraser" || tool === "text" || tool === "line" || tool === "rect" || tool === "ellipse"
             ? brushLabel
             : `Brush · ${brushLabel}`}
         </p>
