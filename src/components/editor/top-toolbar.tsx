@@ -29,6 +29,7 @@ import { VariationCompare } from "@/components/editor/variation-compare";
 import { exportArtworkJpg, exportArtworkPdf, exportArtworkPng } from "@/lib/canvas/export-artwork";
 import type { PerspectiveMode } from "@/types/studio";
 import { getPersistence } from "@/lib/persistence";
+import { requestTour } from "@/lib/tour";
 import { useEditorStore } from "@/stores/editor-store";
 
 const SAVE_LABEL: Record<string, string> = {
@@ -65,10 +66,11 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const hydrate = useEditorStore((state) => state.hydrate);
   const setVariations = useEditorStore((state) => state.setVariations);
   const setCompareVariationId = useEditorStore((state) => state.setCompareVariationId);
+  const setHintsOpen = useEditorStore((state) => state.setHintsOpen);
   const [timelapseOpen, setTimelapseOpen] = useState(false);
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e0d4c6] bg-[#f6f0e7]/95 px-3 backdrop-blur-sm md:px-4">
+    <header data-tour="studio-toolbar" className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e0d4c6] bg-[#f6f0e7]/95 px-3 backdrop-blur-sm md:px-4">
       <div className="flex min-w-0 items-center gap-3">
         <Link href="/" className="font-heading text-xl tracking-tight text-[#1c1917]">
           Threadform
@@ -210,6 +212,8 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
             >
               Import PSD
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => requestTour("studio")}>Studio tour</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setHintsOpen(true)}>Shortcuts</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <ScanSketchButton showTrigger={false} />
@@ -295,6 +299,9 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
             <PanelLeft />
           </Button>
         ) : null}
+        <Button variant="ghost" size="sm" onClick={() => requestTour("studio")}>
+          Tour
+        </Button>
         <Button variant="ghost" size="icon-sm" onClick={toggleRight} aria-label="Toggle panels">
           <Layers3 />
         </Button>

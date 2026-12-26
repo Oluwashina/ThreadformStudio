@@ -63,6 +63,7 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
 
   return (
     <aside
+      data-tour="studio-tools"
       className={
         orientation === "horizontal"
           ? "flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#e0d4c6] bg-[#f6f0e7] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"

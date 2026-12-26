@@ -1915,6 +1915,7 @@ export function CanvasStage() {
       role="application"
       aria-label="Fashion illustration canvas"
       tabIndex={0}
+      data-tour="studio-canvas"
       className="relative h-full w-full overflow-hidden bg-[#e6ddd0]"
       style={{
         touchAction: "none",

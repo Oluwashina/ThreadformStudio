@@ -9,6 +9,8 @@ import { ReferenceOverlay } from "@/components/editor/reference-overlay";
 import { RightSidebar } from "@/components/editor/right-sidebar";
 import { StudioHints } from "@/components/editor/studio-hints";
 import { TopToolbar } from "@/components/editor/top-toolbar";
+import { TourGuide } from "@/components/tour/tour-guide";
+import { STUDIO_TOUR_STEPS } from "@/lib/tour-steps";
 import { useAutosave } from "@/hooks/use-autosave";
 import { useEditorShortcuts } from "@/hooks/use-editor-shortcuts";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -101,6 +103,7 @@ export function EditorShell({ projectId }: { projectId: string }) {
           <BrushPuck />
           <ReferenceOverlay />
           <StudioHints />
+          <TourGuide tourId="studio" steps={STUDIO_TOUR_STEPS} />
           {notice ? (
             <p className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-sm bg-[#1c1917] px-3 py-1.5 text-xs text-[#f6f0e7]">
               {notice}

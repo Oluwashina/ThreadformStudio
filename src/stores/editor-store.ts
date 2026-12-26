@@ -320,7 +320,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectionMask: null,
       customBrushes: loadCustomBrushes(),
       compareVariationId: null,
-      hintsOpen: typeof window !== "undefined" && window.localStorage.getItem("threadform-hints-seen") !== "1",
+      hintsOpen: false,
     });
   },
 

@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CreateProjectDialog } from "@/components/dashboard/create-project-dialog";
+import { TourGuide } from "@/components/tour/tour-guide";
 import { Button } from "@/components/ui/button";
 import { getPersistence } from "@/lib/persistence";
+import { requestTour } from "@/lib/tour";
+import { DASHBOARD_TOUR_STEPS } from "@/lib/tour-steps";
 import type { Profile, Project } from "@/types/studio";
 
 export function DashboardPage({ profile }: { profile: Profile }) {
@@ -28,6 +31,9 @@ export function DashboardPage({ profile }: { profile: Profile }) {
           </div>
           <div className="flex items-center gap-3">
             <span className="text-sm text-[#6f675e]">{profile.displayName}</span>
+            <Button variant="ghost" onClick={() => requestTour("dashboard")}>
+              Take a tour
+            </Button>
             <Button
               variant="outline"
               onClick={async () => {
@@ -50,7 +56,7 @@ export function DashboardPage({ profile }: { profile: Profile }) {
               Organize projects, sketch on a fashion canvas, keep croquis and references close, and return to saved work.
             </p>
           </div>
-          <Button size="lg" className="w-full sm:w-fit" onClick={() => setOpen(true)}>
+          <Button size="lg" className="w-full sm:w-fit" data-tour="dashboard-create" onClick={() => setOpen(true)}>
             Create new project
           </Button>
         </section>
@@ -61,7 +67,7 @@ export function DashboardPage({ profile }: { profile: Profile }) {
           </p>
         ) : null}
 
-        <section>
+        <section data-tour="dashboard-projects">
           <div className="mb-5 flex items-center justify-between">
             <h2 className="text-[11px] tracking-[0.2em] text-[#8a8178] uppercase">Recent projects</h2>
           </div>
@@ -71,7 +77,7 @@ export function DashboardPage({ profile }: { profile: Profile }) {
               <p className="mx-auto mt-3 max-w-md text-sm text-[#6f675e]">
                 Start with a canvas size, then draw, place a croquis, and save your first fashion study.
               </p>
-              <Button className="mt-6" onClick={() => setOpen(true)}>
+              <Button className="mt-6" data-tour="dashboard-create" onClick={() => setOpen(true)}>
                 Create your first project
               </Button>
             </div>
@@ -113,6 +119,7 @@ export function DashboardPage({ profile }: { profile: Profile }) {
         </section>
       </main>
       <CreateProjectDialog open={open} onOpenChange={setOpen} />
+      <TourGuide tourId="dashboard" steps={DASHBOARD_TOUR_STEPS} />
     </div>
   );
 }

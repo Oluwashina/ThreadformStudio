@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { TourGuide } from "@/components/tour/tour-guide";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { requestTour } from "@/lib/tour";
+import { MOODBOARD_TOUR_STEPS } from "@/lib/tour-steps";
 import { exportDomNodeToPng } from "@/lib/export/png";
 import { isAllowedImage, readImageFile } from "@/lib/files";
 import { createId, nowIso } from "@/lib/ids";
@@ -64,6 +67,9 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           <p className="truncate text-sm text-[#6f675e]">{project.name} moodboard</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => requestTour("moodboard")}>
+            Tour
+          </Button>
           <Link href={`/studio/${project.id}`} className="text-xs tracking-[0.14em] uppercase">
             Editor
           </Link>
@@ -81,7 +87,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex shrink-0 flex-wrap gap-2 border-b border-[#e0d4c6] p-3 md:w-56 md:flex-col md:flex-nowrap md:space-y-3 md:border-r md:border-b-0 md:p-4">
+        <aside data-tour="moodboard-tools" className="flex shrink-0 flex-wrap gap-2 border-b border-[#e0d4c6] p-3 md:w-56 md:flex-col md:flex-nowrap md:space-y-3 md:border-r md:border-b-0 md:p-4">
           <label className="block w-full md:min-w-0">
             <span className="text-[11px] tracking-[0.16em] text-[#8a8178] uppercase">Inspiration</span>
             <Input
@@ -183,6 +189,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
         </aside>
         <div
           ref={boardRef}
+          data-tour="moodboard-board"
           className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
           style={{ background: board.background, touchAction: "none" }}
           onPointerMove={(event) => {
@@ -300,6 +307,7 @@ export function MoodboardEditor({ projectId }: { projectId: string }) {
           })}
         </div>
       </div>
+      <TourGuide tourId="moodboard" steps={MOODBOARD_TOUR_STEPS} />
     </div>
   );
 }
