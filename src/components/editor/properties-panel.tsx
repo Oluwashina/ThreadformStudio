@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
+import { defaultGuides } from "@/lib/canvas/guides";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { selectionOutline } from "@/lib/canvas/selection";
 import { createId, nowIso } from "@/lib/ids";
@@ -72,6 +73,10 @@ export function PropertiesPanel() {
   const setSymmetry = useEditorStore((state) => state.setSymmetry);
   const setMeasurements = useEditorStore((state) => state.setMeasurements);
   const setLookNotes = useEditorStore((state) => state.setLookNotes);
+  const setGuides = useEditorStore((state) => state.setGuides);
+  const fabricAssetId = useEditorStore((state) => state.fabricAssetId);
+  const maskPaint = useEditorStore((state) => state.maskPaint);
+  const setMaskPaint = useEditorStore((state) => state.setMaskPaint);
   const selectionMask = useEditorStore((state) => state.selectionMask);
   const color = useEditorStore((state) => state.color);
   const selectedText = documentState?.layers
@@ -265,8 +270,8 @@ export function PropertiesPanel() {
       {(tool === "fill" || tool === "lasso-fill") ? (
         <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
           <Label>Fill</Label>
-          <div className="grid grid-cols-3 gap-1">
-            {(["solid", "linear", "radial"] as FillKind[]).map((kind) => (
+          <div className="grid grid-cols-4 gap-1">
+            {(["solid", "linear", "radial", "fabric"] as FillKind[]).map((kind) => (
               <button
                 key={kind}
                 type="button"
@@ -285,6 +290,59 @@ export function PropertiesPanel() {
           <Slider min={0} max={12} step={1} value={[fillGapClose]} onValueChange={(value) => setFillGapClose((Array.isArray(value) ? value[0] : value) ?? fillGapClose)} />
           <Button variant={fillSampleAll ? "default" : "outline"} size="sm" className="w-full" onClick={() => setFillSampleAll(!fillSampleAll)}>
             {fillSampleAll ? "Sample all layers" : "Sample active layer"}
+          </Button>
+          {fillKind === "fabric" ? (
+            <p className="text-xs text-[#8a8178]">
+              {fabricAssetId ? "Fabric swatch is ready for ColorDrop and lasso fill." : "Select a reference image, then use it as fabric."}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {tool === "mask" ? (
+        <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+          <Label>Layer mask</Label>
+          <div className="grid grid-cols-2 gap-1">
+            <Button variant={maskPaint === "hide" ? "default" : "outline"} size="sm" onClick={() => setMaskPaint("hide")}>
+              Hide
+            </Button>
+            <Button variant={maskPaint === "reveal" ? "default" : "outline"} size="sm" onClick={() => setMaskPaint("reveal")}>
+              Reveal
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {documentState?.guides && documentState.guides.kind !== "off" ? (
+        <div className="space-y-2 border border-[#e4d9cc] bg-[#fbf7f1] p-3">
+          <Label>Drawing guides</Label>
+          <div className="grid grid-cols-2 gap-1">
+            <Button
+              variant={documentState.guides.snap ? "default" : "outline"}
+              size="sm"
+              onClick={() => setGuides({ snap: !documentState.guides!.snap })}
+            >
+              {documentState.guides.snap ? "Snap on" : "Snap off"}
+            </Button>
+            <Button
+              variant={documentState.guides.locked ? "default" : "outline"}
+              size="sm"
+              onClick={() => setGuides({ locked: !documentState.guides!.locked })}
+            >
+              {documentState.guides.locked ? "Locked" : "Unlocked"}
+            </Button>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() =>
+              setGuides({
+                ...defaultGuides(documentState.width, documentState.height),
+                kind: documentState.guides!.kind,
+                visible: true,
+              })
+            }
+          >
+            Reset guides
           </Button>
         </div>
       ) : null}

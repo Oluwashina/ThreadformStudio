@@ -21,13 +21,23 @@ import {
 } from "@/lib/canvas/timelapse";
 import { useEditorStore } from "@/stores/editor-store";
 
-export function TimelapseDialog() {
+export function TimelapseDialog({
+  showTrigger = true,
+  open: openProp,
+  onOpenChange,
+}: {
+  showTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const project = useEditorStore((state) => state.project);
   const documentState = useEditorStore((state) => state.document);
   const historyIndex = useEditorStore((state) => state.historyIndex);
   const ready = useEditorStore((state) => state.ready);
   const setNotice = useEditorStore((state) => state.setNotice);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
+  const setOpen = onOpenChange ?? setUncontrolledOpen;
   const [record, setRecord] = useState<TimelapseRecord | null>(null);
   const [frameIndex, setFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -98,9 +108,11 @@ export function TimelapseDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Time-lapse" />}>
-        <Clapperboard />
-      </DialogTrigger>
+      {showTrigger ? (
+        <DialogTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Time-lapse" />}>
+          <Clapperboard />
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="max-w-lg bg-[#f6f0e7]">
         <DialogHeader>
           <DialogTitle className="font-heading text-2xl">Time-lapse</DialogTitle>

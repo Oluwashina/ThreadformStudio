@@ -20,12 +20,12 @@ export function saveCustomBrushes(brushes: CustomBrush[]): void {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(brushes));
 }
 
-export function duplicateBrush(base: BrushId, label: string): CustomBrush {
+export function duplicateBrush(base: BrushId, label: string, settings = DEFAULT_BRUSH_SETTINGS): CustomBrush {
   return {
     id: `custom-${createId()}`,
     label: `${label} copy`,
     base,
-    settings: { ...DEFAULT_BRUSH_SETTINGS },
+    settings: { ...settings },
     widthScale: 1,
     opacityScale: 1,
   };

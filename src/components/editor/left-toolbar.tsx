@@ -14,8 +14,10 @@ import {
   Pipette,
   ScanSearch,
   Square,
+  SquareDashed,
   Type,
   Wand2,
+  Waves,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BRUSHES, isBlendTool, isPaintBrushTool } from "@/lib/canvas/brushes";
@@ -35,6 +37,8 @@ const TOOLS: { id: DrawingTool; label: string; icon: typeof Paintbrush }[] = [
   { id: "select-rect", label: "Marquee", icon: Crop },
   { id: "wand", label: "Magic wand", icon: Wand2 },
   { id: "transform", label: "Transform selection", icon: ScanSearch },
+  { id: "liquify", label: "Liquify", icon: Waves },
+  { id: "mask", label: "Layer mask", icon: SquareDashed },
   { id: "eyedropper", label: "Eyedropper", icon: Pipette },
   { id: "fill", label: "ColorDrop", icon: PaintBucket },
   { id: "lasso-fill", label: "Lasso fill", icon: Lasso },
@@ -62,7 +66,7 @@ export function LeftToolbar({ orientation = "vertical" }: { orientation?: "verti
       className={
         orientation === "horizontal"
           ? "flex shrink-0 items-center gap-2 overflow-x-auto border-t border-[#e0d4c6] bg-[#f6f0e7] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-          : "flex w-[60px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-[#e0d4c6] bg-[#f6f0e7] py-3"
+          : "flex min-h-0 w-[60px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-[#e0d4c6] bg-[#f6f0e7] py-3"
       }
     >
       {orientation === "horizontal" ? (

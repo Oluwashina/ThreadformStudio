@@ -117,7 +117,7 @@ export function BrushLibrary() {
           size="sm"
           onClick={() => {
             const base = brushId in BRUSHES ? (brushId as keyof typeof BRUSHES) : "marker";
-            setCustomBrushes([...customBrushes, duplicateBrush(base, BRUSHES[base].label)]);
+            setCustomBrushes([...customBrushes, duplicateBrush(base, BRUSHES[base].label, useEditorStore.getState().brushSettings)]);
           }}
         >
           Duplicate
@@ -149,14 +149,36 @@ export function BrushLibrary() {
       {customBrushes.length > 0 ? (
         <div className="grid grid-cols-1 gap-2">
           {customBrushes.map((brush) => (
-            <button
+            <div
               key={brush.id}
-              type="button"
-              className={`w-full border px-2 py-2 text-left ${brushId === brush.id ? "border-[#1c1917] bg-white" : "border-[#e4d9cc] bg-[#fbf7f1]"}`}
-              onClick={() => setBrush(brush.id, "brush")}
+              className={`border px-2 py-2 ${brushId === brush.id ? "border-[#1c1917] bg-white" : "border-[#e4d9cc] bg-[#fbf7f1]"}`}
             >
-              <p className="truncate text-sm text-[#1c1917]">{brush.label}</p>
-            </button>
+              <button type="button" className="w-full text-left" onClick={() => setBrush(brush.id, "brush")}>
+                <p className="truncate text-sm text-[#1c1917]">{brush.label}</p>
+              </button>
+              <div className="mt-1 grid grid-cols-2 gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setCustomBrushes(
+                      customBrushes.map((item) =>
+                        item.id === brush.id ? { ...item, settings: { ...useEditorStore.getState().brushSettings } } : item,
+                      ),
+                    )
+                  }
+                >
+                  Save settings
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCustomBrushes(customBrushes.filter((item) => item.id !== brush.id))}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
           ))}
         </div>
       ) : null}

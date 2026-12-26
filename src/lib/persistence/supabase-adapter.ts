@@ -383,6 +383,10 @@ export const supabaseAdapter: PersistenceAdapter = {
             blendMode: storedLayers.get(row.id)?.blendMode ?? "normal",
             opacity: Number(row.opacity),
             objects: row.objects,
+            groupId: storedLayers.get(row.id)?.groupId ?? null,
+            adjustments: storedLayers.get(row.id)?.adjustments,
+            maskAssetId: storedLayers.get(row.id)?.maskAssetId ?? null,
+            maskEnabled: Boolean(storedLayers.get(row.id)?.maskEnabled),
           }))
         : stored.layers.map((layer) => ({
             ...layer,
@@ -404,6 +408,7 @@ export const supabaseAdapter: PersistenceAdapter = {
       guides: stored.guides,
       measurements: stored.measurements,
       lookNotes: stored.lookNotes ?? "",
+      symmetry: stored.symmetry,
     };
   },
 

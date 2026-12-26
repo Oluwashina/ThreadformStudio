@@ -1,4 +1,5 @@
 import { brushForStroke } from "@/lib/canvas/brushes";
+import { tileFabric } from "@/lib/canvas/fabric";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
 import { normalizeHex } from "@/lib/color";
 import type { CanvasDocument, Layer, ShapeObject, StrokeObject } from "@/types/studio";
@@ -10,11 +11,14 @@ export interface FillOptions {
   tolerance?: number;
   sampleAll?: boolean;
   gapClose?: number;
-  kind?: "solid" | "linear" | "radial";
+  kind?: "solid" | "linear" | "radial" | "fabric";
   endX?: number;
   endY?: number;
   secondaryColor?: string;
   selection?: Uint8Array | null;
+  fabric?: CanvasImageSource | null;
+  fabricWidth?: number;
+  fabricHeight?: number;
 }
 
 export interface ColorDropResult {
@@ -246,6 +250,17 @@ export async function colorDropFill(
   }
 
   outputContext.putImageData(image, 0, 0);
+  if (options.kind === "fabric" && options.fabric) {
+    const tiled = tileFabric(
+      options.fabric,
+      options.fabricWidth ?? cropWidth,
+      options.fabricHeight ?? cropHeight,
+      width,
+      height,
+    );
+    outputContext.globalCompositeOperation = "source-in";
+    outputContext.drawImage(tiled, region.minX, region.minY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+  }
   const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
   if (!blob) {
     return { error: "ColorDrop could not save the fill." };
@@ -267,6 +282,7 @@ export async function lassoFill(
   color: string,
   opacity: number,
   selection?: Uint8Array | null,
+  options?: FillOptions,
 ): Promise<ColorDropResult | { error: string }> {
   if (points.length < 3) {
     return { error: "Draw a closed shape to fill it." };
@@ -305,6 +321,24 @@ export async function lassoFill(
     }
   }
   ctx.putImageData(image, 0, 0);
+  if (options?.kind === "linear" || options?.kind === "radial") {
+    const start = parseRgb(color);
+    const end = parseRgb(options.secondaryColor ?? color);
+    const gradient =
+      options.kind === "radial"
+        ? ctx.createRadialGradient(bounds.width / 2, bounds.height / 2, 0, bounds.width / 2, bounds.height / 2, Math.max(bounds.width, bounds.height) / 2)
+        : ctx.createLinearGradient(0, 0, bounds.width, bounds.height);
+    gradient.addColorStop(0, `rgba(${start.red}, ${start.green}, ${start.blue}, ${alpha / 255})`);
+    gradient.addColorStop(1, `rgba(${end.red}, ${end.green}, ${end.blue}, ${alpha / 255})`);
+    ctx.globalCompositeOperation = "source-in";
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, bounds.width, bounds.height);
+  }
+  if (options?.kind === "fabric" && options.fabric) {
+    const tiled = tileFabric(options.fabric, options.fabricWidth ?? width, options.fabricHeight ?? height, width, height);
+    ctx.globalCompositeOperation = "source-in";
+    ctx.drawImage(tiled, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, bounds.width, bounds.height);
+  }
   const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
   if (!blob) {
     return { error: "Lasso fill could not save the fill." };

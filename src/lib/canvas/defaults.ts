@@ -8,11 +8,17 @@ export const DEFAULT_BACKGROUND = "#f4efe6";
 export const DEFAULT_INK = "#1c1917";
 export const DEFAULT_DPI = 72;
 
+export const DEFAULT_CURVE: LayerAdjustments["curve"] = [0, 0.25, 0.5, 0.75, 1];
+
 export const DEFAULT_ADJUSTMENTS: LayerAdjustments = {
   brightness: 0,
   contrast: 0,
   invert: false,
   grayscale: false,
+  hue: 0,
+  saturation: 0,
+  lightness: 0,
+  curve: [...DEFAULT_CURVE],
 };
 
 export function isBlendMode(value: string | undefined): value is LayerBlendMode {
@@ -40,7 +46,9 @@ export function createLayer(kind: LayerKind, name?: string): Layer {
     opacity: 1,
     objects: [],
     groupId: null,
-    adjustments: { ...DEFAULT_ADJUSTMENTS },
+    adjustments: { ...DEFAULT_ADJUSTMENTS, curve: [...DEFAULT_CURVE] },
+    maskAssetId: null,
+    maskEnabled: false,
   };
 }
 

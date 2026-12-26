@@ -3,7 +3,27 @@ import { clipCanvasToSelection, extractMaskedRegion, punchSelectionHole } from "
 import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
-import type { ImageObject } from "@/types/studio";
+import type { CanvasObject, ImageObject } from "@/types/studio";
+
+function objectTouchesMask(object: CanvasObject, mask: Uint8Array, width: number, height: number): boolean {
+  const samples: { x: number; y: number }[] = [];
+  if (object.type === "stroke") {
+    samples.push(...object.points);
+  } else {
+    samples.push(
+      { x: object.x, y: object.y },
+      { x: object.x + object.width, y: object.y },
+      { x: object.x, y: object.y + object.height },
+      { x: object.x + object.width, y: object.y + object.height },
+      { x: object.x + object.width / 2, y: object.y + object.height / 2 },
+    );
+  }
+  return samples.some((point) => {
+    const x = Math.round(point.x);
+    const y = Math.round(point.y);
+    return x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1;
+  });
+}
 
 async function canvasToAsset(canvas: HTMLCanvasElement, name: string) {
   const store = useEditorStore.getState();
@@ -40,7 +60,19 @@ export async function beginRegionTransform(): Promise<void> {
     return;
   }
 
-  const source = await renderLayerMask({ ...layer, opacity: 1 }, store.assets, documentState.width, documentState.height);
+  const kept = layer.objects.filter(
+    (object) => !objectTouchesMask(object, store.selectionMask!, documentState.width, documentState.height),
+  );
+  const touched = layer.objects.filter((object) =>
+    objectTouchesMask(object, store.selectionMask!, documentState.width, documentState.height),
+  );
+  const source = await renderLayerMask(
+    { ...layer, opacity: 1, objects: touched.length > 0 ? touched : layer.objects },
+    store.assets,
+    documentState.width,
+    documentState.height,
+    store.customBrushes,
+  );
   const extracted = extractMaskedRegion(source, store.selectionMask, documentState.width, documentState.height);
   if (!extracted) {
     store.setNotice("The selection is empty.");
@@ -77,7 +109,7 @@ export async function beginRegionTransform(): Promise<void> {
     locked: false,
   };
 
-  store.replaceLayerObjects(layer.id, [remainingImage, regionImage]);
+  store.replaceLayerObjects(layer.id, [...kept, remainingImage, regionImage]);
   store.setSelectedObjectId(regionImage.id);
   store.setTool("select");
   store.clearSelection();

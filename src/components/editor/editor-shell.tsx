@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BrushPuck } from "@/components/editor/brush-puck";
+import { LayerAdjustFilters } from "@/components/editor/layer-adjust-filters";
 import { CanvasStage } from "@/components/editor/canvas-stage";
 import { LeftToolbar } from "@/components/editor/left-toolbar";
 import { ReferenceOverlay } from "@/components/editor/reference-overlay";
@@ -96,6 +97,7 @@ export function EditorShell({ projectId }: { projectId: string }) {
         {!isCompact ? <LeftToolbar /> : null}
         <main className="relative min-w-0 flex-1">
           <CanvasStage />
+          <LayerAdjustFilters />
           <BrushPuck />
           <ReferenceOverlay />
           <StudioHints />

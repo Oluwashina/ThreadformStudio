@@ -38,6 +38,7 @@ export function CanvasImage({
       height={object.height}
       rotation={object.rotation}
       opacity={object.opacity}
+      globalCompositeOperation={object.blendMode && object.blendMode !== "normal" ? object.blendMode : "source-over"}
       draggable={listening && !object.locked}
       listening={listening}
       ref={nodeRef}

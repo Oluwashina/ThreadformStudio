@@ -9,16 +9,19 @@ import { createId, nowIso } from "@/lib/ids";
 import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
 
-export function ScanSketchButton() {
+export function ScanSketchButton({ showTrigger = true }: { showTrigger?: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
     <>
-      <Button variant="ghost" size="icon-sm" onClick={() => inputRef.current?.click()} aria-label="Scan sketch">
-        <ScanLine />
-      </Button>
+      {showTrigger ? (
+        <Button variant="ghost" size="icon-sm" onClick={() => inputRef.current?.click()} aria-label="Scan sketch">
+          <ScanLine />
+        </Button>
+      ) : null}
       <input
         ref={inputRef}
+        id="scan-sketch-input"
         type="file"
         accept="image/png,image/jpeg,image/webp"
         className="hidden"

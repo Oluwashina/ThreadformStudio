@@ -1,6 +1,9 @@
-import { brushForStroke } from "@/lib/canvas/brushes";
+import { applyLayerAdjustments } from "@/lib/canvas/adjustments";
+import { resolveBrush } from "@/lib/canvas/brushes";
+import { applyMaskToCanvas } from "@/lib/canvas/layer-masks";
 import { drawVariableStroke } from "@/lib/canvas/stroke-path";
-import type { AssetRecord, Layer, ShapeObject, TextObject } from "@/types/studio";
+import { useEditorStore } from "@/stores/editor-store";
+import type { AssetRecord, CustomBrush, Layer, ShapeObject, TextObject } from "@/types/studio";
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -56,6 +59,7 @@ export async function renderLayerMask(
   assets: Record<string, AssetRecord>,
   width: number,
   height: number,
+  customBrushes: CustomBrush[] = useEditorStore.getState().customBrushes,
 ): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -77,8 +81,10 @@ export async function renderLayerMask(
         object.tool === "eraser" ? "#000000" : object.color,
         object.tool === "eraser" ? 1 : object.opacity,
         object.tool === "eraser" ? "destination-out" : "source-over",
-        brushForStroke(object),
+        resolveBrush(object.brush, customBrushes).id,
         Boolean(object.alphaLocked),
+        customBrushes,
+        object.settings,
       );
       continue;
     }
@@ -103,6 +109,9 @@ export async function renderLayerMask(
     }
     ctx.save();
     ctx.globalAlpha = object.opacity;
+    if (object.blendMode && object.blendMode !== "normal") {
+      ctx.globalCompositeOperation = object.blendMode;
+    }
     ctx.translate(object.x + object.width / 2, object.y + object.height / 2);
     ctx.rotate((object.rotation * Math.PI) / 180);
     ctx.drawImage(image, -object.width / 2, -object.height / 2, object.width, object.height);
@@ -110,6 +119,10 @@ export async function renderLayerMask(
   }
 
   ctx.restore();
+  applyLayerAdjustments(canvas, layer.adjustments);
+  if (layer.maskEnabled && layer.maskAssetId) {
+    await applyMaskToCanvas(canvas, assets[layer.maskAssetId]?.src);
+  }
   return canvas;
 }
 

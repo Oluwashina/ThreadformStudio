@@ -41,7 +41,9 @@ export type DrawingTool =
   | "lasso"
   | "select-rect"
   | "wand"
-  | "transform";
+  | "transform"
+  | "liquify"
+  | "mask";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "error";
 
@@ -102,7 +104,7 @@ export type LayerBlendMode = (typeof LAYER_BLEND_MODES)[number];
 
 export type SelectionCombine = "replace" | "add" | "subtract";
 
-export type FillKind = "solid" | "linear" | "radial";
+export type FillKind = "solid" | "linear" | "radial" | "fabric";
 
 export type StrokeAssist = "off" | "steady" | "predictive";
 
@@ -129,6 +131,10 @@ export interface LayerAdjustments {
   contrast: number;
   invert: boolean;
   grayscale: boolean;
+  hue: number;
+  saturation: number;
+  lightness: number;
+  curve: [number, number, number, number, number];
 }
 
 export interface LayerGroup {
@@ -233,7 +239,7 @@ export interface ImageObject {
   id: string;
   type: "image";
   assetId: string;
-  kind: "reference" | "croquis" | "import" | "fill" | "smudge" | "scan" | "fabric" | "selection";
+  kind: "reference" | "croquis" | "import" | "fill" | "smudge" | "scan" | "fabric" | "selection" | "liquify" | "mask";
   x: number;
   y: number;
   width: number;
@@ -241,6 +247,7 @@ export interface ImageObject {
   rotation: number;
   opacity: number;
   locked: boolean;
+  blendMode?: LayerBlendMode;
 }
 
 export type CanvasObject = StrokeObject | ShapeObject | ImageObject | TextObject;
@@ -258,6 +265,8 @@ export interface Layer {
   objects: CanvasObject[];
   groupId?: string | null;
   adjustments?: LayerAdjustments;
+  maskAssetId?: string | null;
+  maskEnabled?: boolean;
 }
 
 export interface CanvasDocument {
@@ -273,6 +282,7 @@ export interface CanvasDocument {
   guides?: DrawingGuides;
   measurements?: MeasurementGuides;
   lookNotes?: string;
+  symmetry?: SymmetrySettings;
 }
 
 export interface AssetRecord {

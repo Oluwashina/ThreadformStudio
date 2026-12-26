@@ -53,6 +53,48 @@ export function resizeDocument(
       })),
     };
   }
+  if (next.guides) {
+    next.guides = {
+      ...next.guides,
+      ruler: {
+        x1: next.guides.ruler.x1 * scaleX,
+        y1: next.guides.ruler.y1 * scaleY,
+        x2: next.guides.ruler.x2 * scaleX,
+        y2: next.guides.ruler.y2 * scaleY,
+      },
+      ellipse: {
+        ...next.guides.ellipse,
+        cx: next.guides.ellipse.cx * scaleX,
+        cy: next.guides.ellipse.cy * scaleY,
+        rx: next.guides.ellipse.rx * scaleX,
+        ry: next.guides.ellipse.ry * scaleY,
+      },
+      curve: {
+        x1: next.guides.curve.x1 * scaleX,
+        y1: next.guides.curve.y1 * scaleY,
+        cx: next.guides.curve.cx * scaleX,
+        cy: next.guides.curve.cy * scaleY,
+        x2: next.guides.curve.x2 * scaleX,
+        y2: next.guides.curve.y2 * scaleY,
+      },
+    };
+  }
+  if (next.measurements) {
+    next.measurements = {
+      ...next.measurements,
+      bust: next.measurements.bust * scaleY,
+      waist: next.measurements.waist * scaleY,
+      hip: next.measurements.hip * scaleY,
+      hem: next.measurements.hem * scaleY,
+    };
+  }
+  if (next.symmetry) {
+    next.symmetry = {
+      ...next.symmetry,
+      originX: next.symmetry.originX * scaleX,
+      originY: next.symmetry.originY * scaleY,
+    };
+  }
   return next;
 }
 
@@ -72,5 +114,55 @@ export function cropDocument(
     ...layer,
     objects: layer.objects.map((object) => scaleObject(object, 1, 1, -cropX, -cropY)),
   }));
+  if (next.perspective) {
+    next.perspective = {
+      ...next.perspective,
+      horizonY: next.perspective.horizonY - cropY,
+      vanishingPoints: next.perspective.vanishingPoints.map((point) => ({
+        x: point.x - cropX,
+        y: point.y - cropY,
+      })),
+    };
+  }
+  if (next.guides) {
+    next.guides = {
+      ...next.guides,
+      ruler: {
+        x1: next.guides.ruler.x1 - cropX,
+        y1: next.guides.ruler.y1 - cropY,
+        x2: next.guides.ruler.x2 - cropX,
+        y2: next.guides.ruler.y2 - cropY,
+      },
+      ellipse: {
+        ...next.guides.ellipse,
+        cx: next.guides.ellipse.cx - cropX,
+        cy: next.guides.ellipse.cy - cropY,
+      },
+      curve: {
+        x1: next.guides.curve.x1 - cropX,
+        y1: next.guides.curve.y1 - cropY,
+        cx: next.guides.curve.cx - cropX,
+        cy: next.guides.curve.cy - cropY,
+        x2: next.guides.curve.x2 - cropX,
+        y2: next.guides.curve.y2 - cropY,
+      },
+    };
+  }
+  if (next.measurements) {
+    next.measurements = {
+      ...next.measurements,
+      bust: next.measurements.bust - cropY,
+      waist: next.measurements.waist - cropY,
+      hip: next.measurements.hip - cropY,
+      hem: next.measurements.hem - cropY,
+    };
+  }
+  if (next.symmetry) {
+    next.symmetry = {
+      ...next.symmetry,
+      originX: next.symmetry.originX - cropX,
+      originY: next.symmetry.originY - cropY,
+    };
+  }
   return next;
 }

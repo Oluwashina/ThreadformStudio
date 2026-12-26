@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import {
   Download,
   FlipHorizontal2,
@@ -63,6 +64,8 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
   const toggleRight = useEditorStore((state) => state.toggleRight);
   const hydrate = useEditorStore((state) => state.hydrate);
   const setVariations = useEditorStore((state) => state.setVariations);
+  const setCompareVariationId = useEditorStore((state) => state.setCompareVariationId);
+  const [timelapseOpen, setTimelapseOpen] = useState(false);
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e0d4c6] bg-[#f6f0e7]/95 px-3 backdrop-blur-sm md:px-4">
@@ -172,9 +175,46 @@ export function TopToolbar({ compact = false }: { compact?: boolean }) {
           </DropdownMenuContent>
         </DropdownMenu>
         <CanvasResizeDialog />
-        <ScanSketchButton />
-        <TimelapseDialog />
-        <VariationCompare />
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>More</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={() => document.getElementById("scan-sketch-input")?.click()}>
+              Scan sketch
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setTimelapseOpen(true)}>Time-lapse</DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                const other = variations.find((variation) => variation.id !== project?.activeVariationId);
+                if (other) {
+                  setCompareVariationId(other.id);
+                }
+              }}
+            >
+              Compare
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                const input = document.createElement("input");
+                input.type = "file";
+                input.accept = ".psd,image/vnd.adobe.photoshop";
+                input.onchange = async () => {
+                  const file = input.files?.[0];
+                  if (!file) {
+                    return;
+                  }
+                  const { importPsdFile } = await import("@/lib/canvas/psd-import");
+                  await importPsdFile(file);
+                };
+                input.click();
+              }}
+            >
+              Import PSD
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ScanSketchButton showTrigger={false} />
+        <TimelapseDialog showTrigger={false} open={timelapseOpen} onOpenChange={setTimelapseOpen} />
+        <VariationCompare showTrigger={false} />
         {!compact ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>

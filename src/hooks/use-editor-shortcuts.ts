@@ -22,6 +22,10 @@ const TOOL_KEYS: Record<string, DrawingTool> = {
   t: "text",
   q: "lasso",
   u: "wand",
+  a: "select-rect",
+  k: "transform",
+  j: "lasso-fill",
+  y: "liquify",
 };
 
 export function useEditorShortcuts(): void {

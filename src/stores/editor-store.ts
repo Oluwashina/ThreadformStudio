@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { brushForDrawingTool, DEFAULT_BRUSH_SETTINGS } from "@/lib/canvas/brushes";
 import { loadCustomBrushes, saveCustomBrushes } from "@/lib/canvas/custom-brushes";
-import { cloneDocument, createLayer, DEFAULT_ADJUSTMENTS, isBlendMode } from "@/lib/canvas/defaults";
+import { normalizeAdjustments } from "@/lib/canvas/adjustments";
+import { cloneDocument, createLayer, isBlendMode } from "@/lib/canvas/defaults";
 import { normalizeGuides } from "@/lib/canvas/guides";
 import { normalizeMeasurements } from "@/lib/canvas/measurements";
 import { defaultVanishingPoints, normalizePerspective } from "@/lib/canvas/perspective";
@@ -66,6 +67,8 @@ interface EditorState {
   fillTolerance: number;
   fillSampleAll: boolean;
   fillGapClose: number;
+  fabricAssetId: string | null;
+  maskPaint: "hide" | "reveal";
   selectionMask: Uint8Array | null;
   selectionCombine: SelectionCombine;
   wandTolerance: number;
@@ -115,6 +118,9 @@ interface EditorState {
   setFillTolerance: (fillTolerance: number) => void;
   setFillSampleAll: (fillSampleAll: boolean) => void;
   setFillGapClose: (fillGapClose: number) => void;
+  setFabricAssetId: (fabricAssetId: string | null) => void;
+  setMaskPaint: (maskPaint: "hide" | "reveal") => void;
+  setLayerMask: (layerId: string, maskAssetId: string | null, enabled?: boolean) => void;
   setSelectionMask: (mask: Uint8Array | null, combine?: SelectionCombine) => void;
   invertSelection: () => void;
   selectAll: () => void;
@@ -176,6 +182,8 @@ interface EditorState {
   assignLayerGroup: (layerId: string, groupId: string | null) => void;
   toggleGroupCollapsed: (groupId: string) => void;
   toggleGroupVisibility: (groupId: string) => void;
+  toggleGroupLock: (groupId: string) => void;
+  renameLayerGroup: (groupId: string, name: string) => void;
   reorderLayer: (layerId: string, direction: "up" | "down") => void;
   duplicateLayer: (layerId: string) => void;
   mergeLayerDown: (layerId: string) => void;
@@ -208,8 +216,11 @@ function normalizeDocument(document: CanvasDocument): CanvasDocument {
     alphaLocked: Boolean(layer.alphaLocked),
     blendMode: isBlendMode(layer.blendMode) ? layer.blendMode : "normal",
     groupId: layer.groupId ?? null,
-    adjustments: { ...DEFAULT_ADJUSTMENTS, ...layer.adjustments },
+    adjustments: normalizeAdjustments(layer.adjustments),
+    maskAssetId: layer.maskAssetId ?? null,
+    maskEnabled: Boolean(layer.maskEnabled),
   }));
+  next.symmetry = next.symmetry ?? defaultSymmetry(next.width, next.height);
   next.perspective = normalizePerspective(next.perspective, next.width, next.height);
   return next;
 }
@@ -249,6 +260,8 @@ const initialState = {
   fillTolerance: 48,
   fillSampleAll: true,
   fillGapClose: 4,
+  fabricAssetId: null as string | null,
+  maskPaint: "hide" as "hide" | "reveal",
   selectionMask: null as Uint8Array | null,
   selectionCombine: "replace" as SelectionCombine,
   wandTolerance: 32,
@@ -300,7 +313,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       zoom: 1,
       pan: { x: 0, y: 0 },
       canvasFlipped: false,
-      symmetry: defaultSymmetry(document.width, document.height),
+      symmetry: normalizeDocument(document).symmetry ?? defaultSymmetry(document.width, document.height),
       editingTextId: null,
       brushId: "marker",
       tool: "brush",
@@ -319,12 +332,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       brushId: brushForDrawingTool(tool, get().brushId),
       selectedObjectId: tool === "select" ? get().selectedObjectId : null,
     }),
-  setBrush: (brushId, tool = "brush") =>
+  setBrush: (brushId, tool = "brush") => {
+    const custom = get().customBrushes.find((brush) => brush.id === brushId);
     set({
       brushId,
       tool,
       selectedObjectId: null,
-    }),
+      brushSettings: custom ? { ...custom.settings } : get().brushSettings,
+    });
+  },
   setSecondaryColor: (color) => set({ secondaryColor: normalizeHex(color) ?? color }),
   setBrushSettings: (patch) => set({ brushSettings: { ...get().brushSettings, ...patch } }),
   setCustomBrushes: (customBrushes) => {
@@ -337,6 +353,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setFillTolerance: (fillTolerance) => set({ fillTolerance }),
   setFillSampleAll: (fillSampleAll) => set({ fillSampleAll }),
   setFillGapClose: (fillGapClose) => set({ fillGapClose }),
+  setFabricAssetId: (fabricAssetId) => set({ fabricAssetId }),
+  setMaskPaint: (maskPaint) => set({ maskPaint }),
+  setLayerMask: (layerId, maskAssetId, enabled = true) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const layer = next.layers.find((item) => item.id === layerId);
+    if (!layer) {
+      return;
+    }
+    layer.maskAssetId = maskAssetId;
+    layer.maskEnabled = Boolean(maskAssetId) && enabled;
+    get().commitDocument(next);
+  },
   setSelectionMask: (mask, combine) => {
     const { document, selectionMask, selectionCombine } = get();
     if (!document) {
@@ -460,11 +492,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   toggleCanvasFlip: () => set({ canvasFlipped: !get().canvasFlipped }),
   setSymmetry: (symmetry) => {
     const current = get().symmetry;
-    if (typeof symmetry === "string") {
-      set({ symmetry: { ...current, mode: symmetry } });
+    const nextSymmetry = typeof symmetry === "string" ? { ...current, mode: symmetry } : { ...current, ...symmetry };
+    const documentState = get().document;
+    if (!documentState) {
+      set({ symmetry: nextSymmetry });
       return;
     }
-    set({ symmetry: { ...current, ...symmetry } });
+    const next = cloneDocument(documentState);
+    next.symmetry = nextSymmetry;
+    set({ symmetry: nextSymmetry, document: next, saveStatus: "unsaved" });
   },
   setTextSize: (textSize) => set({ textSize }),
   setTextFont: (textFont) => set({ textFont }),
@@ -774,7 +810,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!layer) {
       return;
     }
-    layer.adjustments = { ...DEFAULT_ADJUSTMENTS, ...layer.adjustments, ...patch };
+    layer.adjustments = { ...normalizeAdjustments(layer.adjustments), ...patch };
     get().commitDocument(next);
   },
 
@@ -810,6 +846,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
     layer.groupId = groupId;
+    next.groups = next.groups.filter((group) => next.layers.some((item) => item.groupId === group.id));
     get().commitDocument(next);
   },
 
@@ -843,6 +880,39 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         layer.visible = group.visible;
       }
     }
+    get().commitDocument(next);
+  },
+
+  toggleGroupLock: (groupId) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const group = next.groups.find((item) => item.id === groupId);
+    if (!group) {
+      return;
+    }
+    group.locked = !group.locked;
+    for (const layer of next.layers) {
+      if (layer.groupId === groupId) {
+        layer.locked = group.locked;
+      }
+    }
+    get().commitDocument(next);
+  },
+
+  renameLayerGroup: (groupId, name) => {
+    const { document } = get();
+    if (!document) {
+      return;
+    }
+    const next = cloneDocument(document);
+    const group = next.groups.find((item) => item.id === groupId);
+    if (!group) {
+      return;
+    }
+    group.name = name.trim() || group.name;
     get().commitDocument(next);
   },
 

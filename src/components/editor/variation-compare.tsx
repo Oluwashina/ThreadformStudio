@@ -33,12 +33,15 @@ async function renderDocumentPreview(projectId: string, variationId: string): Pr
       continue;
     }
     const layerCanvas = await renderLayerMask(layer, assets, canvas.width, canvas.height);
+    ctx.save();
+    ctx.globalCompositeOperation = layer.blendMode === "normal" ? "source-over" : layer.blendMode;
     ctx.drawImage(layerCanvas, 0, 0);
+    ctx.restore();
   }
   return canvas.toDataURL("image/png");
 }
 
-export function VariationCompare() {
+export function VariationCompare({ showTrigger = true }: { showTrigger?: boolean }) {
   const project = useEditorStore((state) => state.project);
   const variations = useEditorStore((state) => state.variations);
   const compareVariationId = useEditorStore((state) => state.compareVariationId);
@@ -56,17 +59,19 @@ export function VariationCompare() {
 
   return (
     <Dialog open={Boolean(compareVariationId)} onOpenChange={(open) => !open && setCompareVariationId(null)}>
-      <DialogTrigger
-        render={<Button variant="ghost" size="sm" />}
-        onClick={() => {
-          const other = variations.find((variation) => variation.id !== project?.activeVariationId);
-          if (other) {
-            setCompareVariationId(other.id);
-          }
-        }}
-      >
-        Compare
-      </DialogTrigger>
+      {showTrigger ? (
+        <DialogTrigger
+          render={<Button variant="ghost" size="sm" />}
+          onClick={() => {
+            const other = variations.find((variation) => variation.id !== project?.activeVariationId);
+            if (other) {
+              setCompareVariationId(other.id);
+            }
+          }}
+        >
+          Compare
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Compare variations</DialogTitle>

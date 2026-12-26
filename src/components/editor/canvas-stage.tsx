@@ -15,10 +15,15 @@ import {
 import Konva from "konva";
 import { CanvasImage } from "@/components/editor/canvas-image";
 import { LayerClipMask } from "@/components/editor/layer-clip-mask";
+import { LayerMaskApply } from "@/components/editor/layer-mask-apply";
+import { layerFilterCss } from "@/lib/canvas/adjustments";
 import { artboardView } from "@/lib/canvas/artboard-view";
 import { brushForStroke, isBlendTool } from "@/lib/canvas/brushes";
 import { colorDropFill, lassoFill } from "@/lib/canvas/color-drop";
+import { hitGuideHandle, moveGuideHandle, type GuideHandle } from "@/lib/canvas/guide-handles";
 import { snapStrokeToGuides } from "@/lib/canvas/guides";
+import { liquifyAlongStroke } from "@/lib/canvas/liquify";
+import { createWhiteMask, loadLayerMaskCanvas, paintMaskStroke, saveMaskCanvas } from "@/lib/canvas/layer-masks";
 import {
   clipCanvasToSelection,
   fillPolygonMask,
@@ -116,6 +121,8 @@ function drawStrokeSet(
         ? brushForStroke({ tool, brush: useEditorStore.getState().brushId })
         : useEditorStore.getState().brushId,
       alphaLocked,
+      useEditorStore.getState().customBrushes,
+      useEditorStore.getState().brushSettings,
     );
   }
 }
@@ -226,6 +233,10 @@ export function CanvasStage() {
   const liveSelectionRef = useRef<Konva.Line | Konva.Rect | null>(null);
   const vanishingDragRef = useRef<number | null>(null);
   const horizonDragRef = useRef(false);
+  const guideDragRef = useRef<{ handle: GuideHandle; previous: StrokePoint } | null>(null);
+  const symmetryDragRef = useRef<"origin" | "angle" | null>(null);
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const maskImageRef = useRef<Konva.Image | null>(null);
 
   const documentState = useEditorStore((state) => state.document);
   const assets = useEditorStore((state) => state.assets);
@@ -275,15 +286,7 @@ export function CanvasStage() {
       const canvas = node?.getCanvas()._canvas;
       if (canvas) {
         canvas.style.mixBlendMode = layer.blendMode === "normal" ? "normal" : layer.blendMode;
-        const adjustments = layer.adjustments;
-        if (adjustments) {
-          canvas.style.filter = [
-            `brightness(${1 + adjustments.brightness})`,
-            `contrast(${1 + adjustments.contrast})`,
-            adjustments.invert ? "invert(1)" : "invert(0)",
-            adjustments.grayscale ? "grayscale(1)" : "grayscale(0)",
-          ].join(" ");
-        }
+        canvas.style.filter = layerFilterCss(layer.id, layer.adjustments);
       }
     }
   }, [canvasFlipped, documentState, pan, size, zoom]);
@@ -451,7 +454,14 @@ export function CanvasStage() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(base, 0, 0);
     const store = useEditorStore.getState();
-    const applyBlend = store.tool === "blur" ? blurAlongStroke : store.tool === "sharpen" ? sharpenAlongStroke : smudgeAlongStroke;
+    const applyBlend =
+      store.tool === "blur"
+        ? blurAlongStroke
+        : store.tool === "sharpen"
+          ? sharpenAlongStroke
+          : store.tool === "liquify"
+            ? liquifyAlongStroke
+            : smudgeAlongStroke;
     applyBlend(canvas, pointsRef.current, Math.max(6, strokeWidth * 1.4), opacity);
     if (store.document) {
       for (const mirrored of mirroredPoints(pointsRef.current, store.symmetry, store.document.width, store.document.height)) {
@@ -504,7 +514,7 @@ export function CanvasStage() {
     drawingRef.current = false;
     clearHoldTimer();
 
-    if (isBlendTool(useEditorStore.getState().tool)) {
+    if (isBlendTool(useEditorStore.getState().tool) || useEditorStore.getState().tool === "liquify") {
       const layerId = useEditorStore.getState().activeLayerId;
       const project = useEditorStore.getState().project;
       const documentNow = useEditorStore.getState().document;
@@ -532,13 +542,24 @@ export function CanvasStage() {
           }
           commitContext.drawImage(source, 0, 0);
           const blendTool = useEditorStore.getState().tool;
-          const applyBlend = blendTool === "blur" ? blurAlongStroke : blendTool === "sharpen" ? sharpenAlongStroke : smudgeAlongStroke;
+          const applyBlend =
+            blendTool === "blur"
+              ? blurAlongStroke
+              : blendTool === "sharpen"
+                ? sharpenAlongStroke
+                : blendTool === "liquify"
+                  ? liquifyAlongStroke
+                  : smudgeAlongStroke;
           applyBlend(commit, strokePoints, radius, strength);
           for (const mirrored of mirroredPoints(strokePoints, useEditorStore.getState().symmetry, documentNow.width, documentNow.height)) {
             applyBlend(commit, mirrored, radius, strength);
           }
           if (alphaLocked) {
             clipCanvasToMask(commit, source);
+          }
+          const selection = useEditorStore.getState().selectionMask;
+          if (selection) {
+            clipCanvasToSelection(commit, selection, documentNow.width, documentNow.height);
           }
           const blob = await canvasToPngBlob(commit);
           if (!blob) {
@@ -563,7 +584,7 @@ export function CanvasStage() {
               id: createId(),
               type: "image",
               assetId: asset.id,
-              kind: "smudge",
+              kind: blendTool === "liquify" ? "liquify" : "smudge",
               x: 0,
               y: 0,
               width: documentNow.width,
@@ -858,6 +879,51 @@ export function CanvasStage() {
     }
 
     if (tool === "select" && !spacePanning && event.button !== 1) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      const store = useEditorStore.getState();
+      const threshold = 16 / Math.max(zoom, 0.08);
+      if (hit && store.document) {
+        const handle = hitGuideHandle(hit, store.document.guides, threshold);
+        if (handle) {
+          event.preventDefault();
+          guideDragRef.current = { handle, previous: hit };
+          activePointerRef.current = event.pointerId;
+          try {
+            container.setPointerCapture(event.pointerId);
+          } catch {
+            // Some browsers reject capture for unsupported pointer types.
+          }
+          return;
+        }
+        if (store.symmetry.mode !== "off") {
+          if (Math.hypot(hit.x - store.symmetry.originX, hit.y - store.symmetry.originY) <= threshold) {
+            event.preventDefault();
+            symmetryDragRef.current = "origin";
+            activePointerRef.current = event.pointerId;
+            try {
+              container.setPointerCapture(event.pointerId);
+            } catch {
+              // Some browsers reject capture for unsupported pointer types.
+            }
+            return;
+          }
+          if (store.symmetry.mode === "free" || store.symmetry.mode === "radial") {
+            const angleX = store.symmetry.originX + Math.cos((store.symmetry.angle * Math.PI) / 180) * 48;
+            const angleY = store.symmetry.originY + Math.sin((store.symmetry.angle * Math.PI) / 180) * 48;
+            if (Math.hypot(hit.x - angleX, hit.y - angleY) <= threshold) {
+              event.preventDefault();
+              symmetryDragRef.current = "angle";
+              activePointerRef.current = event.pointerId;
+              try {
+                container.setPointerCapture(event.pointerId);
+              } catch {
+                // Some browsers reject capture for unsupported pointer types.
+              }
+              return;
+            }
+          }
+        }
+      }
       return;
     }
 
@@ -951,6 +1017,15 @@ export function CanvasStage() {
           { x: point.x, y: point.y },
           ...mirroredFillPoints(point.x, point.y, store.symmetry, store.document.width, store.document.height),
         ];
+        const fabricAsset = store.fabricAssetId ? store.assets[store.fabricAssetId] : null;
+        const fabricImage = fabricAsset?.src
+          ? await new Promise<HTMLImageElement | null>((resolve) => {
+              const image = new Image();
+              image.onload = () => resolve(image);
+              image.onerror = () => resolve(null);
+              image.src = fabricAsset.src;
+            })
+          : null;
         const result = await colorDropFill(
           store.document,
           fillPoints[0].x,
@@ -964,6 +1039,9 @@ export function CanvasStage() {
             kind: store.fillKind,
             secondaryColor: store.secondaryColor,
             selection: store.selectionMask,
+            fabric: fabricImage,
+            fabricWidth: fabricAsset?.width,
+            fabricHeight: fabricAsset?.height,
           },
           store.activeLayerId,
         );
@@ -1047,6 +1125,9 @@ export function CanvasStage() {
               kind: latest.fillKind,
               secondaryColor: latest.secondaryColor,
               selection: latest.selectionMask,
+              fabric: fabricImage,
+              fabricWidth: fabricAsset?.width,
+              fabricHeight: fabricAsset?.height,
             },
             latest.activeLayerId,
           );
@@ -1085,6 +1166,37 @@ export function CanvasStage() {
           );
         }
         store.setNotice(null);
+      })();
+      return;
+    }
+
+    if (currentTool === "mask") {
+      const store = useEditorStore.getState();
+      const active = store.document?.layers.find((item) => item.id === store.activeLayerId);
+      const content = activeLayerContent();
+      if (!active || !content || !store.document || active.locked) {
+        store.setNotice("Unlock a layer before painting its mask.");
+        return;
+      }
+      drawingRef.current = true;
+      rawPointsRef.current = [point];
+      void (async () => {
+        const src = active.maskAssetId ? store.assets[active.maskAssetId]?.src : undefined;
+        const canvas = src
+          ? await loadLayerMaskCanvas(src, store.document!.width, store.document!.height)
+          : createWhiteMask(store.document!.width, store.document!.height);
+        maskCanvasRef.current = canvas;
+        paintMaskStroke(canvas, [point], Math.max(4, store.strokeWidth), store.maskPaint === "reveal");
+        const image = new Konva.Image({
+          image: canvas,
+          width: store.document?.width,
+          height: store.document?.height,
+          listening: false,
+          globalCompositeOperation: "destination-in",
+        });
+        content.add(image);
+        maskImageRef.current = image;
+        content.getLayer()?.batchDraw();
       })();
       return;
     }
@@ -1151,7 +1263,7 @@ export function CanvasStage() {
       return;
     }
 
-    if (isBlendTool(currentTool)) {
+    if (isBlendTool(currentTool) || currentTool === "liquify") {
       drawingRef.current = true;
       lastSampleRef.current = { x: event.clientX, y: event.clientY };
       rawPointsRef.current = [point];
@@ -1413,6 +1525,47 @@ export function CanvasStage() {
       return;
     }
 
+    if (guideDragRef.current) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      const documentNow = useEditorStore.getState().document;
+      if (hit && documentNow?.guides) {
+        const next = moveGuideHandle(documentNow.guides, guideDragRef.current.handle, hit, guideDragRef.current.previous);
+        useEditorStore.getState().setGuides(next, false);
+        guideDragRef.current = { handle: guideDragRef.current.handle, previous: hit };
+      }
+      return;
+    }
+
+    if (symmetryDragRef.current) {
+      const hit = clientToArtboard(event.clientX, event.clientY, 1);
+      const store = useEditorStore.getState();
+      if (hit) {
+        if (symmetryDragRef.current === "origin") {
+          store.setSymmetry({ originX: hit.x, originY: hit.y });
+        } else {
+          const angle = (Math.atan2(hit.y - store.symmetry.originY, hit.x - store.symmetry.originX) * 180) / Math.PI;
+          store.setSymmetry({ angle });
+        }
+      }
+      return;
+    }
+
+    if (maskCanvasRef.current && drawingRef.current && useEditorStore.getState().tool === "mask") {
+      const point = clientToArtboard(event.clientX, event.clientY, 1);
+      if (point) {
+        const last = rawPointsRef.current[rawPointsRef.current.length - 1] ?? point;
+        paintMaskStroke(
+          maskCanvasRef.current,
+          [last, point],
+          Math.max(4, useEditorStore.getState().strokeWidth),
+          useEditorStore.getState().maskPaint === "reveal",
+        );
+        rawPointsRef.current.push(point);
+        maskImageRef.current?.getLayer()?.batchDraw();
+      }
+      return;
+    }
+
     if (horizonDragRef.current) {
       const hit = clientToArtboard(event.clientX, event.clientY, 1);
       const documentNow = useEditorStore.getState().document;
@@ -1462,7 +1615,7 @@ export function CanvasStage() {
         continue;
       }
 
-      if (isBlendTool(useEditorStore.getState().tool)) {
+      if (isBlendTool(useEditorStore.getState().tool) || useEditorStore.getState().tool === "liquify") {
         const last = rawPointsRef.current[rawPointsRef.current.length - 1];
         if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.4) {
           continue;
@@ -1626,6 +1779,36 @@ export function CanvasStage() {
       }
       return;
     }
+    if (guideDragRef.current) {
+      guideDragRef.current = null;
+      const documentNow = useEditorStore.getState().document;
+      if (documentNow?.guides) {
+        useEditorStore.getState().setGuides(documentNow.guides, true);
+      }
+      return;
+    }
+    if (symmetryDragRef.current) {
+      symmetryDragRef.current = null;
+      const documentNow = useEditorStore.getState().document;
+      if (documentNow) {
+        useEditorStore.getState().commitDocument(documentNow);
+      }
+      return;
+    }
+    if (maskCanvasRef.current && useEditorStore.getState().tool === "mask") {
+      const canvas = maskCanvasRef.current;
+      drawingRef.current = false;
+      maskCanvasRef.current = null;
+      maskImageRef.current?.destroy();
+      maskImageRef.current = null;
+      void saveMaskCanvas(canvas, "Layer mask").then((asset) => {
+        const store = useEditorStore.getState();
+        if (store.activeLayerId) {
+          store.setLayerMask(store.activeLayerId, asset.id, true);
+        }
+      });
+      return;
+    }
     if (liveSelectionRef.current && documentState) {
       const store = useEditorStore.getState();
       const node = liveSelectionRef.current;
@@ -1640,6 +1823,15 @@ export function CanvasStage() {
         store.setSelectionMask(fillPolygonMask(documentState.width, documentState.height, selectionPointsRef.current));
       } else if (store.tool === "lasso-fill" && store.project) {
         void (async () => {
+          const fabricAsset = store.fabricAssetId ? store.assets[store.fabricAssetId] : null;
+          const fabricImage = fabricAsset?.src
+            ? await new Promise<HTMLImageElement | null>((resolve) => {
+                const image = new Image();
+                image.onload = () => resolve(image);
+                image.onerror = () => resolve(null);
+                image.src = fabricAsset.src;
+              })
+            : null;
           const result = await lassoFill(
             documentState.width,
             documentState.height,
@@ -1647,6 +1839,13 @@ export function CanvasStage() {
             store.color,
             store.opacity,
             store.selectionMask,
+            {
+              kind: store.fillKind,
+              secondaryColor: store.secondaryColor,
+              fabric: fabricImage,
+              fabricWidth: fabricAsset?.width,
+              fabricHeight: fabricAsset?.height,
+            },
           );
           if ("error" in result) {
             store.setNotice(result.error);
@@ -1795,6 +1994,30 @@ export function CanvasStage() {
                 listening={false}
               />
             ) : null}
+            {symmetry.mode !== "off" ? (
+              <Rect
+                name="studio-guide"
+                x={symmetry.originX - 7}
+                y={symmetry.originY - 7}
+                width={14}
+                height={14}
+                fill="#1c1917"
+                stroke="#fbf7f1"
+                strokeWidth={2}
+                listening={false}
+              />
+            ) : null}
+            {symmetry.mode === "free" || symmetry.mode === "radial" ? (
+              <Rect
+                name="studio-guide"
+                x={symmetry.originX + Math.cos((symmetry.angle * Math.PI) / 180) * 48 - 6}
+                y={symmetry.originY + Math.sin((symmetry.angle * Math.PI) / 180) * 48 - 6}
+                width={12}
+                height={12}
+                fill="#8a8178"
+                listening={false}
+              />
+            ) : null}
             {guides && guides.kind !== "off" && guides.visible ? (
               guides.kind === "ruler" ? (
                 <Line
@@ -1827,6 +2050,39 @@ export function CanvasStage() {
                 />
               )
             ) : null}
+            {guides && guides.kind !== "off" && guides.visible && !guides.locked
+              ? (
+                  guides.kind === "ruler"
+                    ? [
+                        [guides.ruler.x1, guides.ruler.y1],
+                        [guides.ruler.x2, guides.ruler.y2],
+                      ]
+                    : guides.kind === "ellipse"
+                      ? [
+                          [guides.ellipse.cx, guides.ellipse.cy],
+                          [guides.ellipse.cx + guides.ellipse.rx, guides.ellipse.cy],
+                          [guides.ellipse.cx, guides.ellipse.cy + guides.ellipse.ry],
+                        ]
+                      : [
+                          [guides.curve.x1, guides.curve.y1],
+                          [guides.curve.cx, guides.curve.cy],
+                          [guides.curve.x2, guides.curve.y2],
+                        ]
+                ).map(([x, y], index) => (
+                  <Rect
+                    key={`guide-handle-${index}`}
+                    name="studio-guide"
+                    x={x - 6}
+                    y={y - 6}
+                    width={12}
+                    height={12}
+                    fill="#fbf7f1"
+                    stroke="#1c1917"
+                    strokeWidth={1.5}
+                    listening={false}
+                  />
+                ))
+              : null}
             {documentState.measurements?.visible
               ? (
                   [
@@ -1889,8 +2145,9 @@ export function CanvasStage() {
               : null}
           </Group>
         </Layer>
-        {documentState.layers.map((layer, index) =>
-          layer.visible ? (
+        {documentState.layers.map((layer, index) => {
+          const group = documentState.groups.find((item) => item.id === layer.groupId);
+          return layer.visible && group?.visible !== false ? (
             <Layer
               key={layer.id}
               id={`layer-${layer.id}`}
@@ -1989,10 +2246,17 @@ export function CanvasStage() {
                     height={documentState.height}
                   />
                 ) : null}
+                {layer.maskEnabled && layer.maskAssetId ? (
+                  <LayerMaskApply
+                    src={assets[layer.maskAssetId]?.src}
+                    width={documentState.width}
+                    height={documentState.height}
+                  />
+                ) : null}
               </Group>
             </Layer>
-          ) : null,
-        )}
+          ) : null;
+        })}
         <Layer listening={false}>
           <Group x={view.x} y={view.y} scaleX={view.scaleX} scaleY={view.scaleY}>
             {selectionMask && documentState ? (

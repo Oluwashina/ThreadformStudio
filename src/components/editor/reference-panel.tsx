@@ -4,7 +4,11 @@ import { useRef } from "react";
 import { ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { tileFabric } from "@/lib/canvas/fabric";
 import { importImageToCanvas } from "@/lib/canvas/import-image";
+import { importPsdFile } from "@/lib/canvas/psd-import";
+import { createId, nowIso } from "@/lib/ids";
+import { getPersistence } from "@/lib/persistence";
 import { useEditorStore } from "@/stores/editor-store";
 
 export function ReferencePanel() {
@@ -31,14 +35,18 @@ export function ReferencePanel() {
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept="image/png,image/jpeg,image/webp,.psd,image/vnd.adobe.photoshop"
         className="hidden"
         onChange={async (event) => {
           const file = event.target.files?.[0];
           if (!file) {
             return;
           }
-          await importImageToCanvas(file, "reference");
+          if (file.name.toLowerCase().endsWith(".psd") || file.type === "image/vnd.adobe.photoshop") {
+            await importPsdFile(file);
+          } else {
+            await importImageToCanvas(file, "reference");
+          }
           event.target.value = "";
         }}
       />
@@ -117,13 +125,61 @@ export function ReferencePanel() {
             variant="outline"
             size="sm"
             onClick={() => {
-              const store = useEditorStore.getState();
-              const garment = store.document?.layers.find((layer) => layer.kind === "garment");
-              if (!garment) {
-                return;
-              }
-              store.addImage({ ...selected, id: crypto.randomUUID(), kind: "fabric", locked: false }, garment.id);
-              store.setNotice("Fabric placed on the garment layer. Clip the layer to keep it inside the shape.");
+              void (async () => {
+                const store = useEditorStore.getState();
+                const garment = store.document?.layers.find((layer) => layer.kind === "garment");
+                const asset = selected.type === "image" ? store.assets[selected.assetId] : null;
+                if (!garment || !asset?.src || !store.project || !store.document) {
+                  return;
+                }
+                const image = await new Promise<HTMLImageElement | null>((resolve) => {
+                  const next = new Image();
+                  next.onload = () => resolve(next);
+                  next.onerror = () => resolve(null);
+                  next.src = asset.src;
+                });
+                if (!image) {
+                  return;
+                }
+                const tiled = tileFabric(image, asset.width, asset.height, store.document.width, store.document.height);
+                const blob = await new Promise<Blob | null>((resolve) => tiled.toBlob(resolve, "image/png"));
+                if (!blob) {
+                  return;
+                }
+                const saved = await getPersistence().saveAsset(
+                  {
+                    id: createId(),
+                    projectId: store.project.id,
+                    name: `${asset.name} repeat`,
+                    mimeType: "image/png",
+                    width: tiled.width,
+                    height: tiled.height,
+                    src: "",
+                    createdAt: nowIso(),
+                  },
+                  blob,
+                );
+                store.upsertAsset(saved);
+                store.setFabricAssetId(asset.id);
+                store.addImage(
+                  {
+                    id: createId(),
+                    type: "image",
+                    assetId: saved.id,
+                    kind: "fabric",
+                    x: 0,
+                    y: 0,
+                    width: store.document.width,
+                    height: store.document.height,
+                    rotation: 0,
+                    opacity: 0.85,
+                    locked: false,
+                    blendMode: "multiply",
+                  },
+                  garment.id,
+                );
+                store.setNotice("Fabric tiled on the garment layer with multiply. Clip the layer to keep it inside the shape.");
+              })();
             }}
           >
             Use as fabric

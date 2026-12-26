@@ -104,7 +104,8 @@ function paintRibbon(
     return;
   }
 
-  if (style.tip === "round") {
+  const spacing = Math.max(0.08, style.settings.spacing);
+  if (style.tip === "round" && spacing <= 0.22) {
     for (let index = 0; index < points.length - 1; index += 1) {
       const start = points[index];
       const end = points[index + 1];
@@ -123,7 +124,6 @@ function paintRibbon(
       const next = points[Math.min(points.length - 1, index + 1)];
       const previous = points[Math.max(0, index - 1)];
       const angle = Math.atan2(next.y - previous.y, next.x - previous.x);
-      const spacing = style.tip === "air" ? 0.28 : 0.38;
       if (index === 0) {
         stampTip(point, angle);
         continue;
